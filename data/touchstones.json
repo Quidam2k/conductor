@@ -4010,6 +4010,283 @@
       "shaka_risk": false,
       "fire_as": null,
       "notes": "Renée Zellweger's acceptance speech; became a general affirmation of instant connection."
+    },
+    {
+      "id": "nobody-expects-spanish-inquisition",
+      "line": "Nobody expects the Spanish Inquisition!",
+      "source": "Cardinal Ximénez — Monty Python's Flying Circus (1970, S2E2)",
+      "tags": {
+        "mood": [
+          "comic",
+          "rowdy"
+        ],
+        "occasion": [
+          "party",
+          "flash-mob"
+        ]
+      },
+      "recognition": 88,
+      "degrades": false,
+      "shaka_risk": false,
+      "fire_as": null,
+      "notes": "Wording verified against the Flying Circus subtitles (shouted in caps). A surprise-entrance cue; the shout lands even for non-viewers."
+    },
+    {
+      "id": "this-parrot-is-no-more",
+      "line": "This parrot is no more! It has ceased to be!",
+      "source": "Dead Parrot sketch — Monty Python's Flying Circus (1969, S1E8)",
+      "tags": {
+        "mood": [
+          "comic",
+          "whimsical"
+        ],
+        "occasion": [
+          "party",
+          "flash-mob"
+        ]
+      },
+      "recognition": 90,
+      "degrades": true,
+      "shaka_risk": false,
+      "fire_as": null,
+      "notes": "Wording verified against the S1E8 subtitles ('IS NO MORE. IT HAS CEASED TO BE.'). Rises to absurd denial of the obvious; works as a literal line."
+    },
+    {
+      "id": "always-look-on-bright-side",
+      "line": "Always look on the bright side of life",
+      "source": "Closing song — Monty Python's Life of Brian (1979)",
+      "tags": {
+        "theme": [
+          "solidarity",
+          "memes-oneliners"
+        ],
+        "mood": [
+          "triumphant",
+          "comic",
+          "wistful"
+        ],
+        "occasion": [
+          "party",
+          "memorial",
+          "sports-event"
+        ]
+      },
+      "recognition": 92,
+      "degrades": true,
+      "shaka_risk": false,
+      "fire_as": "random",
+      "notes": "Wording unverified here (only the 'bright side of life' tail appears in the subtitles on file). Funeral and football-terrace singalong; crowd harmony fits fire_as random."
+    },
+    {
+      "id": "your-mother-was-a-hamster",
+      "line": "Your mother was a hamster and your father smelt of elderberries!",
+      "source": "French Taunter — Monty Python and the Holy Grail (1975)",
+      "tags": {
+        "mood": [
+          "comic",
+          "rowdy"
+        ],
+        "occasion": [
+          "party",
+          "flash-mob"
+        ]
+      },
+      "recognition": 80,
+      "degrades": true,
+      "shaka_risk": false,
+      "fire_as": null,
+      "notes": "Verified against the Holy Grail subtitles (hamster and elderberries). Plain insult delivery, lands without the film."
+    },
+    {
+      "id": "run-away-run-away",
+      "line": "Run away! Run away!",
+      "source": "Sir Robin's minstrels / the Black Beast — Monty Python and the Holy Grail (1975)",
+      "tags": {
+        "mood": [
+          "comic",
+          "whimsical"
+        ],
+        "occasion": [
+          "party",
+          "flash-mob",
+          "protest"
+        ]
+      },
+      "recognition": 83,
+      "degrades": true,
+      "shaka_risk": false,
+      "fire_as": "random",
+      "notes": "Verified against the Holy Grail subtitles. A crowd scatter cue; fine as a literal shout."
+    },
+    {
+      "id": "what-have-the-romans-done-for-us",
+      "line": "What have the Romans ever done for us?",
+      "source": "Reg — Monty Python's Life of Brian (1979)",
+      "tags": {
+        "theme": [
+          "memes-oneliners",
+          "obedience-psychology"
+        ],
+        "mood": [
+          "comic",
+          "defiant"
+        ],
+        "occasion": [
+          "protest",
+          "party"
+        ]
+      },
+      "recognition": 86,
+      "degrades": true,
+      "shaka_risk": false,
+      "fire_as": null,
+      "notes": "Quote used in politics well beyond the film (the aqueduct list is the payoff). Wording unverified: no Life of Brian subtitles on file."
+    },
+    {
+      "id": "not-the-messiah-naughty-boy",
+      "line": "He's not the Messiah, he's a very naughty boy!",
+      "source": "Mandy — Monty Python's Life of Brian (1979)",
+      "tags": {
+        "mood": [
+          "comic",
+          "defiant"
+        ],
+        "occasion": [
+          "party",
+          "flash-mob"
+        ]
+      },
+      "recognition": 84,
+      "degrades": true,
+      "shaka_risk": false,
+      "fire_as": null,
+      "notes": "Mandy's crowd line; the film's best-known one-liner after the song. Wording unverified: no Life of Brian subtitles on file."
+    },
+    {
+      "id": "something-completely-different",
+      "line": "And now for something completely different",
+      "source": "Announcer — Monty Python's Flying Circus",
+      "tags": {
+        "mood": [
+          "comic",
+          "whimsical"
+        ],
+        "occasion": [
+          "party",
+          "demo"
+        ]
+      },
+      "recognition": 87,
+      "degrades": true,
+      "shaka_risk": false,
+      "fire_as": null,
+      "notes": "Verified against Flying Circus subtitles. Works as a transition cue for a script: it announces a hard cut in tone."
+    },
+    {
+      "id": "nudge-nudge-wink-wink",
+      "line": "Nudge nudge, wink wink",
+      "source": "Norman — Monty Python's Flying Circus (1969, S1E3)",
+      "tags": {
+        "mood": [
+          "comic",
+          "rowdy"
+        ],
+        "occasion": [
+          "party"
+        ]
+      },
+      "recognition": 78,
+      "degrades": true,
+      "shaka_risk": false,
+      "fire_as": null,
+      "notes": "'NUDGE, NUDGE' verified in the S1E3 subtitles; 'wink wink' wording from memory. A wink toward a knowing implication; lands as a literal line for non-viewers."
+    },
+    {
+      "id": "african-or-european-swallow",
+      "line": "What is the airspeed velocity of an unladen swallow?",
+      "source": "Bridgekeeper — Monty Python and the Holy Grail (1975)",
+      "tags": {
+        "mood": [
+          "comic",
+          "whimsical"
+        ],
+        "occasion": [
+          "party",
+          "demo"
+        ]
+      },
+      "recognition": 89,
+      "degrades": false,
+      "shaka_risk": true,
+      "fire_as": null,
+      "notes": "Verified against the Holy Grail subtitles ('What is the airspeed velocity'). Shaka risk: the joke is the follow-up question about African vs European swallows."
+    },
+    {
+      "id": "every-sperm-is-sacred",
+      "line": "Every sperm is sacred",
+      "source": "Catholic family number — Monty Python's The Meaning of Life (1983)",
+      "tags": {
+        "mood": [
+          "comic",
+          "rowdy"
+        ],
+        "occasion": [
+          "party",
+          "flash-mob"
+        ]
+      },
+      "recognition": 75,
+      "degrades": false,
+      "shaka_risk": true,
+      "fire_as": null,
+      "notes": "Verified against The Meaning of Life subtitles. Singalong staging; needs the reference to land."
+    },
+    {
+      "id": "lumberjack-song",
+      "line": "I'm a lumberjack and I'm okay",
+      "source": "Lumberjack Song — Monty Python's Flying Circus (1969, S1E9)",
+      "tags": {
+        "mood": [
+          "comic",
+          "rowdy",
+          "anthemic"
+        ],
+        "occasion": [
+          "party",
+          "flash-mob"
+        ]
+      },
+      "recognition": 80,
+      "degrades": true,
+      "shaka_risk": false,
+      "fire_as": "random",
+      "notes": "Verified: S1E9 subtitles carry the lumberjack setup ('I wanted to be a lumberjack'); the 'I'm a lumberjack and I'm okay' hook wording is unverified (from memory). Chorus-style singalong."
+    },
+    {
+      "id": "we-are-all-individuals",
+      "line": "We are all individuals",
+      "source": "The crowd — Monty Python's Life of Brian (1979)",
+      "tags": {
+        "theme": [
+          "uprising",
+          "obedience-psychology",
+          "solidarity"
+        ],
+        "mood": [
+          "comic",
+          "defiant"
+        ],
+        "occasion": [
+          "protest",
+          "rally",
+          "flash-mob"
+        ]
+      },
+      "recognition": 83,
+      "degrades": true,
+      "shaka_risk": false,
+      "fire_as": "random",
+      "notes": "Crowd-murmur payoff (the lone 'I'm not' dissent). Protest-tied by design. Wording unverified: no Life of Brian subtitles on file."
     }
   ]
 }
