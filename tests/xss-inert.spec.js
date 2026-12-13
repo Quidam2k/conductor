@@ -361,6 +361,19 @@ test('a draft over the repeat limit opens as saved, and Step 1 names the limit',
     expect(r.shown).toBe('1200');
     expect(r.ok).toBe(false);
     expect(r.error).toBe('Repeat count can be at most 1000.');
+
+    // A count is read as the number typed, never cut short ("2e3" is 2000, not 2).
+    const typed = await page.evaluate(() => {
+        const out = {};
+        for (const v of ['2e3', '1000.5', '7']) {
+            $('ed-repeat-count').value = v;
+            out[v] = [saveEditorInfo(), $('ed-info-error').textContent];
+        }
+        return out;
+    });
+    expect(typed['2e3']).toEqual([false, 'Repeat count can be at most 1000.']);
+    expect(typed['1000.5']).toEqual([false, 'Repeat count must be a whole number.']);
+    expect(typed['7'][0]).not.toBe(false);
 });
 
 test('an editor-made event plays with the same defaults as before', async ({ page }) => {

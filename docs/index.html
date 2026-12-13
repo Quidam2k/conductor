@@ -1458,7 +1458,7 @@
             </div>
             <div id="ed-repeat-count-field" style="display:none; margin:6px 0 4px 24px;">
                 <div class="ed-offset-row">
-                    <input id="ed-repeat-count" class="field-input" type="number" min="2" max="50" value="3" style="max-width:90px;">
+                    <input id="ed-repeat-count" class="field-input" type="number" min="2" max="1000" step="1" value="3" style="max-width:90px;">
                     <span>times (total)</span>
                 </div>
             </div>
@@ -4382,9 +4382,9 @@ function updateRepeatNote() {
         const startMs = new Date(localDateTimeToUTC($('ed-datetime').value, tz)).getTime();
         let mins;
         if (countMode) {
-            const n = parseInt($('ed-repeat-count').value, 10);
-            if (!(n > 1)) {
-                note.textContent = 'Repeat count must be at least 2.';
+            const n = Number($('ed-repeat-count').value); // parseInt read "2e3" as 2
+            if (!(n > 1 && Number.isInteger(n))) {
+                note.textContent = n > 1 ? 'Repeat count must be a whole number.' : 'Repeat count must be at least 2.';
                 note.style.color = 'var(--accent-gold)';
                 return;
             }
@@ -4466,9 +4466,13 @@ function saveEditorInfo() {
     const repeatOn = $('ed-repeat-toggle').checked;
     const countMode = $('ed-repeat-mode-count').checked;
     const untilVal = $('ed-repeat-until').value;
-    const countVal = parseInt($('ed-repeat-count').value, 10);
+    const countVal = Number($('ed-repeat-count').value); // parseInt read "2e3" as 2
     if (repeatOn && countMode && !(countVal >= 2)) {
         $('ed-info-error').textContent = 'Repeat count must be 2 or more.';
+        return false;
+    }
+    if (repeatOn && countMode && !Number.isInteger(countVal)) {
+        $('ed-info-error').textContent = 'Repeat count must be a whole number.';
         return false;
     }
     if (repeatOn && countMode && countVal > MAX_REPEAT_COUNT) {
