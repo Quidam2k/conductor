@@ -448,6 +448,84 @@ function validateAndComplete(eventData) {
     };
 }
 
+/**
+ * validateAndComplete for an event that did not arrive as a link (a pack's
+ * event, the built-in demo, the editor's result): the same checks, but a
+ * missing timeline zoom stays missing so the view still zooms to fit.
+ * @param {Object} eventData
+ * @returns {EmbeddedEvent}
+ * @throws {Error} as validateAndComplete
+ */
+function validateLocalEvent(eventData) {
+    const out = validateAndComplete(eventData);
+    out.timeWindowSeconds = eventData.timeWindowSeconds ?? null;
+    return out;
+}
+
+/**
+ * Check a saved editor draft before it reaches the editor. Drafts are stored
+ * on the phone, but they are still data: fixed-choice fields only keep values
+ * the app knows, and a field of the wrong type is converted. A field that is
+ * missing stays missing, no step and none of the typed text is ever dropped,
+ * and fields not listed here pass through, so a draft the editor saved loads
+ * exactly as it was.
+ * @param {Object} draft - as stored by draftManager
+ * @returns {{draft: Object, warnings: string[]}}
+ */
+function validateDraft(draft) {
+    const warnings = [];
+    const out = Object.assign({}, draft);
+    const asText = (v) => (v == null || typeof v === 'string') ? v : String(v);
+    for (const f of ['title', 'description', 'startDateTime', 'timezone', 'repeatUntil']) {
+        if (f in out) out[f] = asText(out[f]);
+    }
+
+    // A count over MAX_REPEAT_COUNT is kept: the editor's Step 1 says the limit
+    // when it is saved, rather than the draft quietly changing on open.
+    const count = out.repeatCount;
+    if (count != null && !(typeof count === 'number' && count >= 0)) {
+        warnings.push('Ignored a repeat count that is not a number.');
+        out.repeatCount = null;
+    }
+    const gap = out.codaGapSeconds;
+    if (gap != null && !(typeof gap === 'number' && gap >= 0 && isFinite(gap))) {
+        warnings.push('Ignored a rest between repeats that is not a number of seconds.');
+        out.codaGapSeconds = null;
+    }
+    if (out.defaultMode != null && !PLAYBACK_MODES.includes(out.defaultMode)) {
+        warnings.push('Ignored unknown playback mode.');
+        out.defaultMode = 'cue';
+    }
+
+    const actions = Array.isArray(out.actions) ? out.actions : [];
+    out.actions = actions.filter(a => a && typeof a === 'object').map((src, i) => {
+        const a = Object.assign({}, src);
+        const label = 'step ' + (i + 1);
+        if (typeof a.offsetSeconds !== 'number' || !isFinite(a.offsetSeconds)) {
+            const n = parseFloat(a.offsetSeconds);
+            if (!isFinite(n)) warnings.push(label + ' had no time; set to 0:00.');
+            a.offsetSeconds = isFinite(n) ? n : 0;
+        }
+        for (const f of ['action', 'pack', 'cue', 'fallbackText']) {
+            if (f in a) a[f] = asText(a[f]);
+        }
+        for (const f of ['countdown', 'audioAnnounce', 'freshTake']) {
+            if (a[f] != null && typeof a[f] !== 'boolean') a[f] = !!a[f];
+        }
+        for (const [field, allowed, fallback] of ACTION_ENUMS) {
+            if (a[field] != null && !allowed.includes(a[field])) {
+                warnings.push('Ignored unknown ' + label + ' ' + field + '.');
+                a[field] = fallback;
+            }
+        }
+        return a;
+    });
+    if (out.actions.length !== actions.length) warnings.push('Skipped saved steps that were not steps.');
+
+    if (warnings.length > 0) console.warn('Draft warnings:', warnings);
+    return { draft: out, warnings };
+}
+
 // ─── Multi-format input parsing ──────────────────────────────────────────────
 
 // US labels organizers actually type, read as the zone where people live

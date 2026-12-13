@@ -203,6 +203,195 @@ test('hostile draft is inert in the editor timeline and review', async ({ page }
     await expectInert(page);
 });
 
+// ── v82: every way in is normalized, not just rendered safely ────────
+
+/** A minimal stored (uncompressed) zip, for importing a test pack the real way. */
+function storedZip(files) {
+    const zlib = require('zlib');
+    const locals = [], centrals = [];
+    let offset = 0;
+    for (const [name, text] of Object.entries(files)) {
+        const nameBuf = Buffer.from(name), data = Buffer.from(text);
+        const crc = zlib.crc32(data);
+        const head = Buffer.alloc(30);
+        head.writeUInt32LE(0x04034b50, 0); head.writeUInt16LE(20, 4);
+        head.writeUInt32LE(crc, 14); head.writeUInt32LE(data.length, 18); head.writeUInt32LE(data.length, 22);
+        head.writeUInt16LE(nameBuf.length, 26);
+        const cen = Buffer.alloc(46);
+        cen.writeUInt32LE(0x02014b50, 0); cen.writeUInt16LE(20, 4); cen.writeUInt16LE(20, 6);
+        cen.writeUInt32LE(crc, 16); cen.writeUInt32LE(data.length, 20); cen.writeUInt32LE(data.length, 24);
+        cen.writeUInt16LE(nameBuf.length, 28); cen.writeUInt32LE(offset, 42);
+        locals.push(head, nameBuf, data);
+        centrals.push(cen, nameBuf);
+        offset += 30 + nameBuf.length + data.length;
+    }
+    const cd = Buffer.concat(centrals);
+    const end = Buffer.alloc(22);
+    end.writeUInt32LE(0x06054b50, 0);
+    end.writeUInt16LE(centrals.length / 2, 8); end.writeUInt16LE(centrals.length / 2, 10);
+    end.writeUInt32LE(cd.length, 12); end.writeUInt32LE(offset, 16);
+    return [...Buffer.concat([...locals, cd, end])];
+}
+
+test('hostile pack event is normalized when loaded from the pack list', async ({ page }) => {
+    const broken = { title: 'No steps', startTime: new Date().toISOString(), timezone: 'UTC', timeline: [] };
+    const zip = storedZip({
+        'manifest.json': JSON.stringify({
+            id: 'c2-hostile', name: 'C2 hostile', cues: {},
+            events: [{ name: 'Hostile', file: 'events/h.json' }, { name: 'Broken', file: 'events/b.json' }],
+        }),
+        'events/h.json': JSON.stringify(hostileEvent(Date.now() + 3600000)),
+        'events/b.json': JSON.stringify(broken),
+    });
+    await page.goto('/');
+    await page.evaluate(async (bytes) => {
+        await packManager.importPackWithValidation(new Uint8Array(bytes).buffer);
+        transitionTo('packs');
+    }, zip);
+    await waitForScreen(page, 'screen-packs');
+
+    // An event the app cannot play says so and stays on the pack list.
+    await page.locator('.pack-event-item', { hasText: 'Broken' }).locator('.pack-event-load').click();
+    await expect(page.locator('#packs-banner')).toBeVisible();
+    await expect(page.locator('#packs-banner')).toContainText('cannot be loaded');
+    await waitForScreen(page, 'screen-packs');
+
+    await page.locator('.pack-event-item', { hasText: 'Hostile' }).locator('.pack-event-load').click();
+    await waitForScreen(page, 'screen-preview');
+    const ev = await page.evaluate(() => ({
+        steps: state.event.timeline.map(a => [a.action, a.style, a.hapticPattern, a.mode, a.fallbackText]),
+        modes: [state.event.defaultMode, state.event.defaultHapticMode, state.event.visualMode],
+        title: state.event.title,
+        zoom: state.event.timeWindowSeconds,
+    }));
+    expect(ev.steps).toEqual([
+        ['A1' + P, 'normal', 'double', null, J],
+        ['A2' + S, 'normal', 'double', null, null],
+    ]);
+    expect(ev.modes).toEqual(['cue', null, 'circular']);
+    expect(ev.title).toBe('T' + P + S); // text is kept exactly, only shown as text
+    expect(ev.zoom).toBe(null);          // no zoom in the pack: still zooms to fit
+    await expectInert(page);
+
+    // Back on the pack list, the earlier error is gone.
+    await page.evaluate(() => transitionTo('packs'));
+    await waitForScreen(page, 'screen-packs');
+    await expect(page.locator('#packs-banner')).toBeHidden();
+});
+
+test('hostile saved draft is normalized when opened, text kept', async ({ page }) => {
+    await page.goto('/');
+    const ed = await page.evaluate(async ({ P, S }) => {
+        const saved = await draftManager.saveDraft({
+            title: 'T' + P, description: S, startDateTime: '2030-01-01T12:00', timezone: 'UTC',
+            repeatCount: 'lots', codaGapSeconds: -5, defaultMode: P,
+            actions: [
+                { offsetSeconds: 0, action: 'A1' + P, style: P, hapticPattern: P, mode: P, countdown: 'yes', pack: 7, cue: S },
+                { offsetSeconds: 'x', action: 'A2' + S, style: 'alert', hapticPattern: 'triple', mode: 'clip', recordingNote: 'kept' },
+                null,
+            ],
+        });
+        await loadDraft(saved.id);
+        return JSON.parse(JSON.stringify(state.editor));
+    }, { P, S });
+    expect(ed.title).toBe('T' + P);
+    expect(ed.description).toBe(S);
+    expect(ed.repeatCount).toBe(null);
+    expect(ed.codaGapSeconds).toBe(null);
+    expect(ed.defaultMode).toBe('cue');
+    expect(ed.actions).toEqual([
+        { offsetSeconds: 0, action: 'A1' + P, style: 'normal', hapticPattern: 'double', mode: null, countdown: true, pack: '7', cue: S },
+        { offsetSeconds: 0, action: 'A2' + S, style: 'alert', hapticPattern: 'triple', mode: 'clip', recordingNote: 'kept' },
+    ]);
+    await waitForScreen(page, 'screen-editor-info');
+    await expectInert(page);
+});
+
+test('drafts the editor saved open exactly as before', async ({ page }) => {
+    await page.goto('/');
+    const r = await page.evaluate(async () => {
+        // Shapes the editor writes (collectDraftFromEditor is unchanged since v80),
+        // plus an older one from before repeats, playback modes and fresh takes.
+        const current = {
+            title: 'Wave practice', description: 'Meet at the fountain', startDateTime: '2030-03-15T14:00',
+            timezone: 'America/New_York', repeatUntil: '', repeatCount: 1200, codaGapSeconds: 5, defaultMode: 'clip',
+            actions: [
+                { offsetSeconds: 0, action: 'Get ready', style: 'normal', hapticPattern: 'double', countdown: false, audioAnnounce: true },
+                { offsetSeconds: 15, action: 'Wave left', style: 'emphasis', hapticPattern: 'single', mode: 'cue',
+                  countdown: true, audioAnnounce: true, pack: 'my-voice', cue: 'wave-left', fallbackText: 'Wave left', freshTake: false },
+                { offsetSeconds: 42.5, action: 'Jump!', style: 'alert', hapticPattern: 'triple', mode: null,
+                  countdown: true, audioAnnounce: true, pack: null, cue: null, fallbackText: null, freshTake: true },
+            ],
+        };
+        const older = {
+            title: 'Old draft', description: '', startDateTime: '2026-02-20T19:30', timezone: 'UTC',
+            actions: [{ offsetSeconds: 0, action: 'Freeze', style: 'normal', hapticPattern: 'double', countdown: false, audioAnnounce: true }],
+        };
+        const out = [];
+        for (const d of [current, older]) {
+            const before = JSON.stringify(d); // snapshot first: validateDraft must not touch its input either
+            const v = validateDraft(d);
+            const saved = await draftManager.saveDraft(d);
+            await loadDraft(saved.id);
+            out.push({ same: JSON.stringify(v.draft) === before && JSON.stringify(d) === before, warnings: v.warnings,
+                       actions: JSON.parse(JSON.stringify(state.editor.actions)), expected: JSON.parse(before).actions });
+        }
+        return out;
+    });
+    // 1200 cycles opens as 1200 (kept, not cut); Step 1 names the limit on save.
+    for (const x of r) {
+        expect(x.same).toBe(true);
+        expect(x.warnings).toEqual([]);
+        expect(x.actions).toEqual(x.expected);
+    }
+});
+
+test('a draft over the repeat limit opens as saved, and Step 1 names the limit', async ({ page }) => {
+    await page.goto('/');
+    const r = await page.evaluate(async () => {
+        const saved = await draftManager.saveDraft({
+            title: 'Long loop', description: '', startDateTime: '2030-03-15T14:00', timezone: 'UTC',
+            repeatUntil: '', repeatCount: 1200, codaGapSeconds: 0, defaultMode: 'cue',
+            actions: [{ offsetSeconds: 0, action: 'Step', style: 'normal', hapticPattern: 'double', countdown: false, audioAnnounce: true }],
+        });
+        await loadDraft(saved.id);
+        await new Promise(res => setTimeout(res, 50));
+        return { shown: $('ed-repeat-count').value, ok: saveEditorInfo(), error: $('ed-info-error').textContent };
+    });
+    expect(r.shown).toBe('1200');
+    expect(r.ok).toBe(false);
+    expect(r.error).toBe('Repeat count can be at most 1000.');
+});
+
+test('an editor-made event plays with the same defaults as before', async ({ page }) => {
+    await page.goto('/');
+    const r = await page.evaluate(() => {
+        const d = new Date(Date.now() + 3600000);
+        const pad = (n) => String(n).padStart(2, '0');
+        Object.assign(state.editor, {
+            title: 'Defaults', description: '', timezone: 'UTC', timeWindowSeconds: null,
+            startDateTime: d.getUTCFullYear() + '-' + pad(d.getUTCMonth() + 1) + '-' + pad(d.getUTCDate())
+                + 'T' + pad(d.getUTCHours()) + ':' + pad(d.getUTCMinutes()),
+            repeatUntil: '', repeatCount: null, codaGapSeconds: null, defaultMode: 'cue',
+            actions: [
+                { offsetSeconds: 0, action: 'One', style: 'emphasis', hapticPattern: 'single', countdown: true, audioAnnounce: true },
+                { offsetSeconds: 20, action: 'Two', style: 'normal', hapticPattern: 'double', mode: 'clip', countdown: false, audioAnnounce: true },
+            ],
+        });
+        finalizeEditorEvent();
+        const e = state.event;
+        return {
+            top: [e.timeWindowSeconds, e.defaultNoticeSeconds, e.defaultMode, e.visualMode, e.description, e.briefing, e.repeatCount],
+            steps: e.timeline.map(a => [a.action, a.style, a.hapticPattern, a.mode, a.countdownSeconds, a.noticeSeconds]),
+        };
+    });
+    expect(r.top).toEqual([null, 10, 'cue', 'circular', '', null, null]);
+    expect(r.steps).toEqual([
+        ['One', 'emphasis', 'single', null, [3, 2, 1], 10],
+        ['Two', 'normal', 'double', 'clip', null, 10],
+    ]);
+});
+
 test('a shared file only ever carries share-code characters', async ({ page }) => {
     await page.goto('/');
     const r = await page.evaluate(async () => {
@@ -306,8 +495,7 @@ function wholeCall(expr, names) {
 }
 
 // Scope: template literals assigned straight to .innerHTML. Markup built by
-// string concatenation (html += ..., '<dl>' + ...) is reviewed by hand; the
-// browser tests above are the real guard.
+// string concatenation is covered by the next lint.
 test('innerHTML templates interpolate only escaped or known-safe values', () => {
     const src = fs.readFileSync(path.join(__dirname, '..', 'docs', 'index.html'), 'utf8');
     const lineOf = (pos) => src.slice(0, pos).split('\n').length;
@@ -325,5 +513,250 @@ test('innerHTML templates interpolate only escaped or known-safe values', () => 
         }
     }
     expect(templates).toBeGreaterThanOrEqual(6); // 6 at v81: the scan is really finding them
+    expect(bad).toEqual([]);
+});
+
+// ── Concatenation lint ───────────────────────────────────────────────
+// Every value that reaches an HTML sink (innerHTML / outerHTML assignment,
+// insertAdjacentHTML) is followed back through `+`, ternaries, builder
+// variables (html += ...), push-and-join arrays, map(...).join(...) and
+// *Html() helpers, and must end in a literal, an escape call, or a value on
+// SAFE / SAFE_CONCAT.
+const SAFE_CONCAT = new Map([
+    ['r.status', "preflight status: 'ok' | 'warn' | 'fail', set by runPreflight"],
+    ['PF_ICON[r.status]', 'fixed icon characters'],
+    ['version', 'build label read from the page itself'],
+    ['total', 'a count'],
+    ['missing', 'a count'],
+    ['total - missing', 'a count'],
+    ['index', 'a number'],
+    ['c.lat', 'a number: parseCoordPair matches digits, then range-checks'],
+    ['c.lng', 'a number: parseCoordPair matches digits, then range-checks'],
+]);
+const SAFE_ALL = new Set([...SAFE.keys(), ...SAFE_CONCAT.keys()].map(squash));
+
+/** Index just past the quoted string or template literal starting at src[i]. */
+function skipQuoted(src, i) {
+    if (src[i] === '`') return templateExprs(src, i).end + 1;
+    let j = i + 1;
+    while (j < src.length && src[j] !== src[i]) j += src[j] === '\\' ? 2 : 1;
+    return j + 1;
+}
+
+/**
+ * Walk src from i at bracket depth 0, skipping strings. visit(j) returns a
+ * number to stop there, or undefined to go on. Stops early when a closing
+ * bracket would take the depth below 0.
+ */
+function walkTop(src, i, visit) {
+    let depth = 0;
+    for (let j = i; j < src.length;) {
+        const c = src[j];
+        if (c === "'" || c === '"' || c === '`') { j = skipQuoted(src, j); continue; }
+        if (c === '/' && src[j + 1] === '/') { j = src.indexOf('\n', j); if (j < 0) break; continue; }
+        if ('([{'.includes(c)) depth++;
+        else if (')]}'.includes(c) && --depth < 0) return j;
+        else if (depth === 0) { const r = visit(j); if (r !== undefined) return r; }
+        j++;
+    }
+    return src.length;
+}
+
+/** End of the statement starting at i (the ';' at depth 0). */
+const stmtEnd = (src, i) => walkTop(src, i, j => (src[j] === ';' ? j : undefined));
+
+/** Split src[from, to) at top-level separator characters; returns [{text, at}]. */
+function splitTop(src, from, to, sep) {
+    const seg = src.slice(0, to);
+    const parts = [];
+    let start = from;
+    walkTop(seg, from, (j) => {
+        if (src[j] !== sep) return undefined;
+        if (sep === '+' && (src[j + 1] === '+' || src[j - 1] === '+')) return undefined;
+        parts.push({ text: src.slice(start, j), at: start });
+        start = j + 1;
+        return undefined;
+    });
+    parts.push({ text: src.slice(start, to), at: start });
+    return parts;
+}
+
+/** Index of the bracket matching the opener at src[i]. */
+const matchClose = (src, i) => walkTop(src, i + 1, () => undefined);
+
+function makeScanner(src) {
+    const lineOf = (pos) => src.slice(0, pos).split('\n').length;
+    const bad = [];
+    const visited = new Set();
+
+    /** Nearest `let|const|var name =` before pos: {at, init: [start, end)} or null. */
+    function findDecl(name, pos) {
+        const re = new RegExp('\\b(?:let|const|var)\\s+' + name + '\\s*=\\s*', 'g');
+        let m, found = null;
+        while ((m = re.exec(src)) && m.index < pos) found = m;
+        if (!found) return null;
+        const s = found.index + found[0].length;
+        return { at: found.index, start: s, end: stmtEnd(src, s) };
+    }
+
+    /** Every `<re>` match in [from, to): the index just past the match. */
+    function matchesIn(re, from, to) {
+        const out = [];
+        re.lastIndex = from;
+        let m;
+        while ((m = re.exec(src)) && m.index < to) out.push(m.index + m[0].length);
+        return out;
+    }
+
+    function check(from, to) {
+        // Trim, keeping absolute offsets.
+        while (from < to && /\s/.test(src[from])) from++;
+        while (to > from && /\s/.test(src[to - 1])) to--;
+        const expr = src.slice(from, to);
+        if (!expr) return;
+        if (SAFE_ALL.has(squash(expr)) || literalOnly(expr) || wholeCall(expr, ['escapeHtml', 'styleClass'])) return;
+        if (/^(?:'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|\d+(?:\.\d+)?)$/.test(expr)) return;
+
+        // Ternary at the top: only the two results are output.
+        let q = -1;
+        walkTop(src.slice(0, to), from, (j) => {
+            if (src[j] === '?' && src[j + 1] !== '.' && src[j + 1] !== '?' && src[j - 1] !== '?') { q = j; return j; }
+            return undefined;
+        });
+        if (q >= 0) {
+            let nest = 0, c = -1;
+            walkTop(src.slice(0, to), q + 1, (j) => {
+                if (src[j] === '?' && src[j + 1] !== '.' && src[j + 1] !== '?' && src[j - 1] !== '?') nest++;
+                else if (src[j] === ':') { if (nest === 0) { c = j; return j; } nest--; }
+                return undefined;
+            });
+            if (c >= 0) { check(q + 1, c); check(c + 1, to); return; }
+        }
+
+        const parts = splitTop(src, from, to, '+');
+        if (parts.length > 1) { for (const p of parts) check(p.at, p.at + p.text.length); return; }
+
+        // A whole template literal: check each ${...}.
+        if (expr[0] === '`' && skipQuoted(src, from) === to) {
+            for (const { expr: e, at } of templateExprs(src, from).exprs) {
+                const s = src.indexOf(e, at);
+                check(s, s + e.length);
+            }
+            return;
+        }
+        // (inside)
+        if (expr[0] === '(' && matchClose(src, from) === to - 1) { check(from + 1, to - 1); return; }
+
+        // X.map(arrow).join('...')
+        const mm = /^[\w$.[\]]+\.map\(/.exec(expr);
+        if (mm) {
+            const open = from + mm[0].length - 1, close = matchClose(src, open);
+            if (/^\.join\((?:'[^']*'|"[^"]*")?\)$/.test(src.slice(close + 1, to))) {
+                let arrow = -1;
+                walkTop(src.slice(0, close), open + 1, j => (src.startsWith('=>', j) ? (arrow = j) : undefined));
+                const body = arrow < 0 ? -1 : src.slice(arrow + 2, close).search(/\S/) + arrow + 2;
+                if (body >= 0 && src[body] !== '{') { check(body, close); return; }
+            }
+        }
+
+        // NAME.join('...'): every push into NAME, and its initial value.
+        const jm = /^([A-Za-z_$][\w$]*)\.join\((?:'[^']*'|"[^"]*")?\)$/.exec(expr);
+        if (jm && checkBuilder(jm[1], from, true)) return;
+        // NAME: a builder variable.
+        if (/^[A-Za-z_$][\w$]*$/.test(expr) && checkBuilder(expr, from, false)) return;
+
+        // fooHtml(...): every value it returns.
+        const fm = /^([A-Za-z_$][\w$]*Html)\(/.exec(expr);
+        if (fm && matchClose(src, from + fm[0].length - 1) === to - 1) {
+            const def = src.indexOf('function ' + fm[1] + '(');
+            if (def >= 0 && !visited.has('fn:' + fm[1])) {
+                visited.add('fn:' + fm[1]);
+                const bodyOpen = src.indexOf('{', matchClose(src, def + ('function ' + fm[1]).length));
+                const bodyEnd = matchClose(src, bodyOpen);
+                for (const r of matchesIn(/\breturn\b\s*/g, bodyOpen, bodyEnd)) check(r, stmtEnd(src, r));
+                return;
+            }
+            if (def >= 0) return; // already checked
+        }
+        bad.push('line ' + lineOf(from) + ': ' + expr.replace(/\s+/g, ' ').slice(0, 120));
+    }
+
+    /** Check the declaration and every += / push of a builder; false when there is no declaration. */
+    function checkBuilder(name, pos, isArray) {
+        const decl = findDecl(name, pos);
+        if (!decl) return false;
+        const key = name + '@' + decl.at;
+        if (visited.has(key)) return true;
+        visited.add(key);
+        const init = src.slice(decl.start, decl.end).trim();
+        if (isArray && init.startsWith('[')) {
+            const close = matchClose(src, decl.start + src.slice(decl.start).indexOf('['));
+            for (const p of splitTop(src, src.indexOf('[', decl.start) + 1, close, ',')) check(p.at, p.at + p.text.length);
+        } else {
+            check(decl.start, decl.end);
+        }
+        const esc = name.replace(/\$/g, '\\$');
+        if (isArray) {
+            for (const open of matchesIn(new RegExp('(?<![\\w$.])' + esc + '\\.push\\(', 'g'), decl.end, pos)) {
+                for (const p of splitTop(src, open, matchClose(src, open - 1), ',')) check(p.at, p.at + p.text.length);
+            }
+        } else {
+            for (const r of matchesIn(new RegExp('(?<![\\w$.])' + esc + '\\s*\\+=\\s*', 'g'), decl.end, pos)) check(r, stmtEnd(src, r));
+        }
+        return true;
+    }
+
+    return { check, bad };
+}
+
+/** Scan one source for HTML sinks: {sinks, concatChecked, bad}. */
+function scanHtmlSinks(src) {
+    const { check, bad } = makeScanner(src);
+    let sinks = 0, concatChecked = 0;
+    const re = /\.(?:innerHTML|outerHTML)\s*\+?=(?!=)\s*|\binsertAdjacentHTML\(/g;
+    let m;
+    while ((m = re.exec(src))) {
+        sinks++;
+        let from = m.index + m[0].length, to;
+        if (m[0].startsWith('insertAdjacentHTML')) {
+            const args = splitTop(src, from, matchClose(src, from - 1), ',');
+            if (args.length < 2) continue;
+            from = args[1].at; to = args[1].at + args[1].text.length;
+        } else {
+            to = stmtEnd(src, from);
+        }
+        const rhs = src.slice(from, to).trim();
+        const plain = /^(?:'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*")$/.test(rhs)
+            || (rhs[0] === '`' && skipQuoted(rhs, 0) === rhs.length);
+        if (!plain) concatChecked++;
+        check(from, to);
+    }
+    return { sinks, concatChecked, bad };
+}
+
+test('the concatenation lint catches what it should', () => {
+    const scan = (s) => scanHtmlSinks(s).bad.map(b => b.replace(/^line \d+: /, ''));
+    expect(scan("let h = '<b>'; h += name; el.innerHTML = h;")).toEqual(['name']);
+    expect(scan("el.innerHTML = rows.map(r => '<i>' + r.x + '</i>').join('');")).toEqual(['r.x']);
+    expect(scan("el.innerHTML = rows.map(r => '<i>' + escapeHtml(r.x) + '</i>').join('');")).toEqual([]);
+    expect(scan("const p = []; p.push('<i>' + bad); el.innerHTML = p.join(' ');")).toEqual(['bad']);
+    expect(scan("el.innerHTML = ok ? `<i>${escapeHtml(a)}</i>` : `<b>${b}</b>`;")).toEqual(['b']);
+    expect(scan("function rowHtml(x) { return '<i>' + x + '</i>'; } el.innerHTML = rowHtml(1);")).toEqual(['x']);
+    expect(scan("el.insertAdjacentHTML('beforeend', '<i>' + y);")).toEqual(['y']);
+});
+
+test('innerHTML built by concatenation uses only escaped or known-safe values', () => {
+    const docs = path.join(__dirname, '..', 'docs');
+    const files = ['index.html', ...fs.readdirSync(path.join(docs, 'js')).filter(f => f.endsWith('.js')).map(f => 'js/' + f)];
+    let sinks = 0, concatChecked = 0;
+    const bad = [];
+    for (const f of files) {
+        const r = scanHtmlSinks(fs.readFileSync(path.join(docs, f), 'utf8'));
+        sinks += r.sinks;
+        concatChecked += r.concatChecked;
+        bad.push(...r.bad.map(b => f + ' ' + b));
+    }
+    expect(sinks).toBeGreaterThanOrEqual(20); // 26 at v82: the scan really finds them
+    expect(concatChecked).toBeGreaterThanOrEqual(5);
     expect(bad).toEqual([]);
 });

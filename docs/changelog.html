@@ -74,14 +74,23 @@
 <body>
 <div class="wrap">
     <header>
-        <p class="eyebrow">Conductor &middot; build v81</p>
+        <p class="eyebrow">Conductor &middot; build v82</p>
         <h1>What's new</h1>
         <p class="standfirst">What changed in each build, newest first. Your build number is at the bottom of the app's home screen.</p>
         <p><a href="./">&larr; Open Conductor</a> &middot; <a href="GUIDE.html">Getting Started Guide</a></p>
     </header>
 
+    <section class="release" id="v82">
+        <h2>v82 <span class="date">2026-12-13</span> <span class="tag">latest</span></h2>
+        <ul>
+            <li><strong>Security follow-up: events from voice packs and saved drafts get the same check as shared links.</strong> A setting the app doesn&rsquo;t recognise is reset to its default before anything is shown, wherever the event came from. Your saved drafts open exactly as you left them.</li>
+            <li>A pack event that can&rsquo;t be played now says so on the Packs screen instead of failing silently.</li>
+            <li>In the editor, a repeat count over 1000 is caught when you save Step 1. Shared links were already cut to 1000 rounds.</li>
+        </ul>
+    </section>
+
     <section class="release" id="v81">
-        <h2>v81 <span class="date">2026-12-13</span> <span class="tag">latest</span></h2>
+        <h2>v81 <span class="date">2026-12-13</span></h2>
         <ul>
             <li><strong>Security fix: a shared link can no longer carry hidden code.</strong> A specially made event link could run its own code in the app of the person who opened it. Everything in a link is now treated as plain text, and settings the app doesn&rsquo;t recognise are reset to their defaults. Update before you open links from people you don&rsquo;t know. Links made with the app keep working as before.</li>
         </ul>

@@ -1127,7 +1127,7 @@
         <div class="app-logo">
             <h2>CONDUCTOR</h2>
             <p>Coordinate groups in real time with shared timed cues.<br>No accounts, no servers, no app required.</p>
-            <p style="font-size:14px; color:var(--text-dim); margin-top:4px;">build <span id="app-version">v81</span> &middot; <a href="test/" style="color:var(--text-secondary);">Sound not working? Check your phone &rarr;</a></p>
+            <p style="font-size:14px; color:var(--text-dim); margin-top:4px;">build <span id="app-version">v82</span> &middot; <a href="test/" style="color:var(--text-secondary);">Sound not working? Check your phone &rarr;</a></p>
             <div id="fs-control" class="fs-control" role="group" aria-label="Text size">
                 <span class="fs-control-label">Text size</span>
                 <button type="button" class="fs-btn" data-fs-step="m"   aria-label="Normal text size"  aria-pressed="true"  style="font-size:14px;">A</button>
@@ -1237,6 +1237,7 @@
         <span class="badge badge-screen">Packs</span>
     </div>
     <div class="content" role="main">
+        <div id="packs-banner" class="info-banner warning" style="display:none"><span></span><button class="dismiss" aria-label="Dismiss">&times;</button></div>
         <div id="pack-list" class="pack-list"></div>
         <div id="pack-empty" class="pack-empty">
             No resource packs installed.<br>
@@ -2295,7 +2296,7 @@ function createDemoEvent() {
         },
     };
 
-    state.event = embeddedEventToEvent(embedded);
+    state.event = embeddedEventToEvent(validateLocalEvent(embedded));
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -4470,6 +4471,11 @@ function saveEditorInfo() {
         $('ed-info-error').textContent = 'Repeat count must be 2 or more.';
         return false;
     }
+    if (repeatOn && countMode && countVal > MAX_REPEAT_COUNT) {
+        // Links cut longer runs to this many, so say so here instead.
+        $('ed-info-error').textContent = 'Repeat count can be at most ' + MAX_REPEAT_COUNT + '.';
+        return false;
+    }
     if (repeatOn && !countMode) {
         if (!LOCAL_DT.test(untilVal)) {
             $('ed-info-error').textContent = 'Pick a repeat-until time, or turn repeat off.';
@@ -5994,7 +6000,7 @@ function finalizeEditorEvent() {
         }
     }
 
-    const evt = embeddedEventToEvent(embedded);
+    const evt = embeddedEventToEvent(validateLocalEvent(embedded));
     const run = expandRepeats(evt);
     if (run.repeatTruncated) throw new Error(repeatCapMessage(run.endTime));
     state.event = evt;
@@ -6422,6 +6428,7 @@ async function renderPackManager() {
 
     listEl.innerHTML = '';
     packEventsMap.clear();
+    hideBanner('packs-banner');
 
     const packs = await packManager.listPacks();
 
@@ -6590,8 +6597,10 @@ async function renderDraftList() {
 }
 
 async function loadDraft(id) {
-    const draft = await draftManager.getDraft(id);
-    if (!draft) return;
+    const saved = await draftManager.getDraft(id);
+    if (!saved) return;
+    // Same allowlist a link gets: unknown fixed-choice values become defaults.
+    const { draft } = validateDraft(saved);
     state.editor.draftId = draft.id;
     state.editor.title = draft.title || '';
     state.editor.description = draft.description || '';
@@ -7357,8 +7366,15 @@ $('pack-list').addEventListener('click', async (e) => {
     if (loadBtn) {
         const eventData = packEventsMap.get(loadBtn.dataset.eventKey);
         if (!eventData) return;
-        const rebased = rebaseEventToNow(eventData);
-        state.event = embeddedEventToEvent(rebased);
+        // A pack's event never went through the link decoder: check it the same way.
+        let checked;
+        try {
+            checked = validateLocalEvent(rebaseEventToNow(eventData));
+        } catch (err) {
+            showBanner('packs-banner', 'This pack event cannot be loaded. ' + friendlyError(err.message), 'warning');
+            return;
+        }
+        state.event = embeddedEventToEvent(checked);
         clearLoadedCode(); // an earlier paste must not resurface over this one
         state.previewReturnTo = 'packs';
         transitionTo('preview');
