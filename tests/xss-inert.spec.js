@@ -521,19 +521,27 @@ test('innerHTML templates interpolate only escaped or known-safe values', () => 
 // insertAdjacentHTML) is followed back through `+`, ternaries, builder
 // variables (html += ...), push-and-join arrays, map(...).join(...) and
 // *Html() helpers, and must end in a literal, an escape call, or a value on
-// SAFE / SAFE_CONCAT.
+// SAFE_CONCAT. A plain name is only trusted inside the function named with
+// it ('fn:name'), so the same name elsewhere is still checked. Builders
+// (urlHtml, eventsHtml...) are traced, not trusted.
 const SAFE_CONCAT = new Map([
-    ['r.status', "preflight status: 'ok' | 'warn' | 'fail', set by runPreflight"],
-    ['PF_ICON[r.status]', 'fixed icon characters'],
-    ['version', 'build label read from the page itself'],
-    ['total', 'a count'],
-    ['missing', 'a count'],
-    ['total - missing', 'a count'],
-    ['index', 'a number'],
-    ['c.lat', 'a number: parseCoordPair matches digits, then range-checks'],
-    ['c.lng', 'a number: parseCoordPair matches digits, then range-checks'],
+    ['showPreflight:r.status', "preflight status: 'ok' | 'warn' | 'fail', set by runPreflight"],
+    ['showPreflight:PF_ICON[r.status]', 'fixed icon characters'],
+    ['updatePracticePreflightLine:version', 'build label read from the page itself'],
+    ['updatePracticePreflightLine:total', 'a count'],
+    ['updatePracticePreflightLine:missing', 'a count'],
+    ['updatePracticePreflightLine:total - missing', 'a count'],
+    ['briefingNavHtml:c.lat', 'a number: parseCoordPair matches digits, then range-checks'],
+    ['briefingNavHtml:c.lng', 'a number: parseCoordPair matches digits, then range-checks'],
+    ['recordingBlockHtml:index', 'parameter: callers pass -1 or a row index'],
+    ['recordingBlockHtml:kind', "parameter: callers pass 'main' or 'prep-lead'"],
+    ['createActionEditForm:index', 'parameter: the row index'],
+    ['renderPackManager:Object.keys(manifest.cues).length', 'a count'],
+    ['renderDraftList:draft.actions.length', 'a count: guarded by Array.isArray'],
 ]);
-const SAFE_ALL = new Set([...SAFE.keys(), ...SAFE_CONCAT.keys()].map(squash));
+const SAFE_CONCAT_SQ = new Set([...SAFE_CONCAT.keys()].map(squash));
+// From SAFE, only whole expressions; its bare names must be scoped above.
+const SAFE_ALL = new Set([...SAFE.keys()].filter(k => !/^[A-Za-z_$][\w$]*$/.test(k)).map(squash));
 
 /** Index just past the quoted string or template literal starting at src[i]. */
 function skipQuoted(src, i) {
@@ -589,6 +597,19 @@ function makeScanner(src) {
     const bad = [];
     const visited = new Set();
 
+    /** Name of the innermost `function NAME(` whose body contains pos, or ''. */
+    function enclosingFn(pos) {
+        const re = /\bfunction\s+([A-Za-z_$][\w$]*)\s*\(/g;
+        const found = [];
+        let m;
+        while ((m = re.exec(src)) && m.index < pos) found.push(m);
+        for (let k = found.length - 1; k >= 0; k--) {
+            const open = src.indexOf('{', matchClose(src, found[k].index + found[k][0].length - 1));
+            if (open >= 0 && open < pos && matchClose(src, open) > pos) return found[k][1];
+        }
+        return '';
+    }
+
     /** Nearest `let|const|var name =` before pos: {at, init: [start, end)} or null. */
     function findDecl(name, pos) {
         const re = new RegExp('\\b(?:let|const|var)\\s+' + name + '\\s*=\\s*', 'g');
@@ -614,8 +635,12 @@ function makeScanner(src) {
         while (to > from && /\s/.test(src[to - 1])) to--;
         const expr = src.slice(from, to);
         if (!expr) return;
-        if (SAFE_ALL.has(squash(expr)) || literalOnly(expr) || wholeCall(expr, ['escapeHtml', 'styleClass'])) return;
+        if (SAFE_ALL.has(squash(expr)) || SAFE_CONCAT_SQ.has(squash(enclosingFn(from) + ':' + expr))
+            || literalOnly(expr) || wholeCall(expr, ['escapeHtml', 'styleClass'])) return;
         if (/^(?:'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|\d+(?:\.\d+)?)$/.test(expr)) return;
+        // Math.*(...) and - * / % always give a number.
+        const mathCall = /^Math\.\w+\(/.exec(expr);
+        if (mathCall && matchClose(src, from + mathCall[0].length - 1) === to - 1) return;
 
         // Ternary at the top: only the two results are output.
         let q = -1;
@@ -635,6 +660,13 @@ function makeScanner(src) {
 
         const parts = splitTop(src, from, to, '+');
         if (parts.length > 1) { for (const p of parts) check(p.at, p.at + p.text.length); return; }
+        let arithmetic = false;
+        walkTop(src.slice(0, to), from, (j) => {
+            const c = src[j], prev = src.slice(from, j).trimEnd().slice(-1);
+            if ('*/%'.includes(c) || (c === '-' && src[j + 1] !== '-' && /[\w)\]]/.test(prev))) { arithmetic = true; return j; }
+            return undefined;
+        });
+        if (arithmetic) return;
 
         // A whole template literal: check each ${...}.
         if (expr[0] === '`' && skipQuoted(src, from) === to) {
@@ -678,7 +710,7 @@ function makeScanner(src) {
             }
             if (def >= 0) return; // already checked
         }
-        bad.push('line ' + lineOf(from) + ': ' + expr.replace(/\s+/g, ' ').slice(0, 120));
+        bad.push('line ' + lineOf(from) + ' (' + (enclosingFn(from) || 'top') + '): ' + expr.replace(/\s+/g, ' ').slice(0, 120));
     }
 
     /** Check the declaration and every += / push of a builder; false when there is no declaration. */
@@ -735,7 +767,7 @@ function scanHtmlSinks(src) {
 }
 
 test('the concatenation lint catches what it should', () => {
-    const scan = (s) => scanHtmlSinks(s).bad.map(b => b.replace(/^line \d+: /, ''));
+    const scan = (s) => scanHtmlSinks(s).bad.map(b => b.replace(/^line \d+ \([^)]*\): /, ''));
     expect(scan("let h = '<b>'; h += name; el.innerHTML = h;")).toEqual(['name']);
     expect(scan("el.innerHTML = rows.map(r => '<i>' + r.x + '</i>').join('');")).toEqual(['r.x']);
     expect(scan("el.innerHTML = rows.map(r => '<i>' + escapeHtml(r.x) + '</i>').join('');")).toEqual([]);
@@ -743,6 +775,11 @@ test('the concatenation lint catches what it should', () => {
     expect(scan("el.innerHTML = ok ? `<i>${escapeHtml(a)}</i>` : `<b>${b}</b>`;")).toEqual(['b']);
     expect(scan("function rowHtml(x) { return '<i>' + x + '</i>'; } el.innerHTML = rowHtml(1);")).toEqual(['x']);
     expect(scan("el.insertAdjacentHTML('beforeend', '<i>' + y);")).toEqual(['y']);
+    // A trusted name is trusted only in its own function.
+    expect(scan("function f(d) { const total = d.name; el.innerHTML = '<i>' + total; }")).toEqual(['d.name']); // traced to its source
+    expect(scan("function updatePracticePreflightLine() { el.innerHTML = '<i>' + total; }")).toEqual([]);
+    expect(scan("el.innerHTML = '<i>' + Math.floor(a / 60) + ':' + (b % 60) + (c - d) + '</i>';")).toEqual([]);
+    expect(scan("el.innerHTML = '<i>' + Math.floor(a) + e.name + '</i>';")).toEqual(['e.name']);
 });
 
 test('innerHTML built by concatenation uses only escaped or known-safe values', () => {

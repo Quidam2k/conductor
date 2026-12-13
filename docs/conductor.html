@@ -12906,7 +12906,7 @@ async function renderDraftList() {
             const modified = draft.lastModified
                 ? new Date(draft.lastModified).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
                 : '';
-            const actionCount = draft.actions ? draft.actions.length : 0;
+            const actionCount = Array.isArray(draft.actions) ? draft.actions.length : 0; // always a number
             card.innerHTML = `
                 <div class="draft-card-info">
                     <div class="draft-card-title">${escapeHtml(draft.title || 'Untitled')}</div>
