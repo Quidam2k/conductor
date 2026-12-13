@@ -1127,7 +1127,7 @@
         <div class="app-logo">
             <h2>CONDUCTOR</h2>
             <p>Coordinate groups in real time with shared timed cues.<br>No accounts, no servers, no app required.</p>
-            <p style="font-size:14px; color:var(--text-dim); margin-top:4px;">build <span id="app-version">v80</span> &middot; <a href="test/" style="color:var(--text-secondary);">Sound not working? Check your phone &rarr;</a></p>
+            <p style="font-size:14px; color:var(--text-dim); margin-top:4px;">build <span id="app-version">v81</span> &middot; <a href="test/" style="color:var(--text-secondary);">Sound not working? Check your phone &rarr;</a></p>
             <div id="fs-control" class="fs-control" role="group" aria-label="Text size">
                 <span class="fs-control-label">Text size</span>
                 <button type="button" class="fs-btn" data-fs-step="m"   aria-label="Normal text size"  aria-pressed="true"  style="font-size:14px;">A</button>
@@ -2772,7 +2772,7 @@ function renderPreview() {
         const borderColors = { normal: 'var(--accent-blue)', emphasis: 'var(--accent-gold)', alert: 'var(--accent-red)' };
         li.style.borderLeftColor = borderColors[action.style] || borderColors.normal;
         li.innerHTML = `
-            <span class="action-dot ${action.style || 'normal'}"></span>
+            <span class="action-dot ${styleClass(action.style)}"></span>
             <span class="action-time">${mins > 0 ? mins + ':' + String(secs).padStart(2,'0') : secs + 's'}</span>
             <span>${escapeHtml(action.action)}</span>
         `;
@@ -4213,6 +4213,11 @@ function missingCueBannerText(missingCues, robot = null) {
             : ' on this phone yet, so the built-in robot voice will read those steps instead.');
 }
 
+/** The CSS class for a step style: only a known style, never raw input. */
+function styleClass(style) {
+    return ACTION_STYLES.includes(style) ? style : 'normal';
+}
+
 function escapeHtml(str) {
     const div = document.createElement('div');
     div.textContent = str;
@@ -4605,7 +4610,7 @@ function createActionCard(action, index) {
     const header = document.createElement('div');
     header.className = 'ed-action-header';
     header.innerHTML = `
-        <span class="action-dot ${action.style || 'normal'}"></span>
+        <span class="action-dot ${styleClass(action.style)}"></span>
         <span class="action-time">${formatOffset(action.offsetSeconds)}</span>
         <span class="action-name">${escapeHtml(action.action)}</span>
         <button class="ed-btn-icon ed-btn-edit" title="Edit">&#9998;</button>
@@ -6042,7 +6047,7 @@ function renderEditorReview() {
         const borderColors = { normal: 'var(--accent-blue)', emphasis: 'var(--accent-gold)', alert: 'var(--accent-red)' };
         li.style.borderLeftColor = borderColors[action.style] || borderColors.normal;
         li.innerHTML = `
-            <span class="action-dot ${action.style || 'normal'}"></span>
+            <span class="action-dot ${styleClass(action.style)}"></span>
             <span class="action-time">${mins > 0 ? mins + ':' + String(secs).padStart(2, '0') : secs + 's'}</span>
             <span>${escapeHtml(action.action)}</span>
         `;
@@ -6291,6 +6296,9 @@ async function buildBundledHTML(encoded) {
 
     // Inject event auto-load before closing body tag (only if encoded provided)
     if (encoded) {
+        // The code goes inside a script: only share-code characters (line breaks from a paste dropped).
+        encoded = encoded.replace(/\s+/g, '');
+        if (!/^[A-Za-z0-9_-]+$/.test(encoded)) throw new Error('This event code cannot be put in a file.');
         const closeBody = '<' + '/body>';
         const autoLoadScript = '<script>if(!location.hash)location.hash=\'' + encoded + '\';<' + '/script>';
         html = html.replace(closeBody, autoLoadScript + '\n' + closeBody);

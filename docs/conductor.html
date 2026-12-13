@@ -1126,7 +1126,7 @@
         <div class="app-logo">
             <h2>CONDUCTOR</h2>
             <p>Coordinate groups in real time with shared timed cues.<br>No accounts, no servers, no app required.</p>
-            <p style="font-size:14px; color:var(--text-dim); margin-top:4px;">build <span id="app-version">v80</span> &middot; <a href="test/" style="color:var(--text-secondary);">Sound not working? Check your phone &rarr;</a></p>
+            <p style="font-size:14px; color:var(--text-dim); margin-top:4px;">build <span id="app-version">v81</span> &middot; <a href="test/" style="color:var(--text-secondary);">Sound not working? Check your phone &rarr;</a></p>
             <div id="fs-control" class="fs-control" role="group" aria-label="Text size">
                 <span class="fs-control-label">Text size</span>
                 <button type="button" class="fs-btn" data-fs-step="m"   aria-label="Normal text size"  aria-pressed="true"  style="font-size:14px;">A</button>
@@ -2564,6 +2564,30 @@ const HAPTIC_PATTERNS = ['single', 'double', 'triple'];
 /** Values the Haptic: header (defaultHapticMode) takes. */
 const HAPTIC_MODES = ['off', 'action', 'countdown'];
 
+/** Step styles the app draws; also the only CSS classes a style may become. */
+const ACTION_STYLES = ['normal', 'emphasis', 'alert'];
+
+/** Playback modes (per step and event-level). */
+const PLAYBACK_MODES = ['cue', 'clip'];
+
+/** Timeline views. */
+const VISUAL_MODES = ['circular', 'vertical'];
+
+/** [field, allowed values, value used when a link carries anything else]. */
+const ACTION_ENUMS = [
+    ['style', ACTION_STYLES, 'normal'],
+    ['hapticPattern', HAPTIC_PATTERNS, 'double'],
+    ['mode', PLAYBACK_MODES, null],
+];
+
+/** A known value, or the fallback (with a warning) for anything else. */
+function pickKnown(value, allowed, fallback, label, warnings) {
+    if (value == null) return fallback;
+    if (allowed.includes(value)) return value;
+    warnings.push('Ignored unknown ' + label + '.');
+    return fallback;
+}
+
 const KNOWN_TAGS = ['emphasis', 'alert', 'normal', 'clip', 'cue', 'countdown', 'no-countdown', 'no-notify'];
 
 /** True for a row tag the text format understands. */
@@ -2629,12 +2653,21 @@ function validateAndComplete(eventData) {
         }
         // timeMs is always worked out from time, never trusted from the input.
         const { timeMs, ...rest } = action;
+        // Fixed-choice fields: a link is data, and a value we don't know is
+        // never passed on (style once went raw into the page's HTML).
+        for (const [field, allowed, fallback] of ACTION_ENUMS) {
+            rest[field] = pickKnown(rest[field], allowed, fallback, 'step ' + (i + 1) + ' ' + field, warnings);
+        }
         if (Array.isArray(rest.countdownSeconds) && rest.countdownSeconds.length > MAX_COUNTDOWN_SEC) {
             warnings.push('Action ' + (i + 1) + ': countdown cut to ' + MAX_COUNTDOWN_SEC + ' seconds.');
             rest.countdownSeconds = capCountdown(rest.countdownSeconds);
         }
         return createTimelineAction(rest);
     });
+
+    const defaultHapticMode = pickKnown(eventData.defaultHapticMode, HAPTIC_MODES, null, 'haptic mode', warnings);
+    const defaultMode = pickKnown(eventData.defaultMode, PLAYBACK_MODES, 'cue', 'playback mode', warnings);
+    const visualMode = pickKnown(eventData.visualMode, VISUAL_MODES, 'circular', 'timeline view', warnings);
 
     if (warnings.length > 0) console.warn('Event data warnings:', warnings);
 
@@ -2648,13 +2681,13 @@ function validateAndComplete(eventData) {
         defaultNoticeSeconds: eventData.defaultNoticeSeconds ?? 10,
         defaultCountdownSeconds,
         defaultCountdown: eventData.defaultCountdown ?? null,
-        defaultHapticMode: eventData.defaultHapticMode ?? null,
+        defaultHapticMode,
         timeWindowSeconds: eventData.timeWindowSeconds ?? 60,
         repeatUntil: eventData.repeatUntil ?? null,
         repeatCount,
         codaGapSeconds,
-        defaultMode: eventData.defaultMode ?? 'cue',
-        visualMode: eventData.visualMode ?? 'circular',
+        defaultMode,
+        visualMode,
         briefing: eventData.briefing ?? null,
     };
 }
@@ -8989,7 +9022,7 @@ function renderPreview() {
         const borderColors = { normal: 'var(--accent-blue)', emphasis: 'var(--accent-gold)', alert: 'var(--accent-red)' };
         li.style.borderLeftColor = borderColors[action.style] || borderColors.normal;
         li.innerHTML = `
-            <span class="action-dot ${action.style || 'normal'}"></span>
+            <span class="action-dot ${styleClass(action.style)}"></span>
             <span class="action-time">${mins > 0 ? mins + ':' + String(secs).padStart(2,'0') : secs + 's'}</span>
             <span>${escapeHtml(action.action)}</span>
         `;
@@ -10430,6 +10463,11 @@ function missingCueBannerText(missingCues, robot = null) {
             : ' on this phone yet, so the built-in robot voice will read those steps instead.');
 }
 
+/** The CSS class for a step style: only a known style, never raw input. */
+function styleClass(style) {
+    return ACTION_STYLES.includes(style) ? style : 'normal';
+}
+
 function escapeHtml(str) {
     const div = document.createElement('div');
     div.textContent = str;
@@ -10822,7 +10860,7 @@ function createActionCard(action, index) {
     const header = document.createElement('div');
     header.className = 'ed-action-header';
     header.innerHTML = `
-        <span class="action-dot ${action.style || 'normal'}"></span>
+        <span class="action-dot ${styleClass(action.style)}"></span>
         <span class="action-time">${formatOffset(action.offsetSeconds)}</span>
         <span class="action-name">${escapeHtml(action.action)}</span>
         <button class="ed-btn-icon ed-btn-edit" title="Edit">&#9998;</button>
@@ -12259,7 +12297,7 @@ function renderEditorReview() {
         const borderColors = { normal: 'var(--accent-blue)', emphasis: 'var(--accent-gold)', alert: 'var(--accent-red)' };
         li.style.borderLeftColor = borderColors[action.style] || borderColors.normal;
         li.innerHTML = `
-            <span class="action-dot ${action.style || 'normal'}"></span>
+            <span class="action-dot ${styleClass(action.style)}"></span>
             <span class="action-time">${mins > 0 ? mins + ':' + String(secs).padStart(2, '0') : secs + 's'}</span>
             <span>${escapeHtml(action.action)}</span>
         `;
@@ -12508,6 +12546,9 @@ async function buildBundledHTML(encoded) {
 
     // Inject event auto-load before closing body tag (only if encoded provided)
     if (encoded) {
+        // The code goes inside a script: only share-code characters (line breaks from a paste dropped).
+        encoded = encoded.replace(/\s+/g, '');
+        if (!/^[A-Za-z0-9_-]+$/.test(encoded)) throw new Error('This event code cannot be put in a file.');
         const closeBody = '<' + '/body>';
         const autoLoadScript = '<script>if(!location.hash)location.hash=\'' + encoded + '\';<' + '/script>';
         html = html.replace(closeBody, autoLoadScript + '\n' + closeBody);

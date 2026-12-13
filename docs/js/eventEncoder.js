@@ -320,6 +320,30 @@ const HAPTIC_PATTERNS = ['single', 'double', 'triple'];
 /** Values the Haptic: header (defaultHapticMode) takes. */
 const HAPTIC_MODES = ['off', 'action', 'countdown'];
 
+/** Step styles the app draws; also the only CSS classes a style may become. */
+const ACTION_STYLES = ['normal', 'emphasis', 'alert'];
+
+/** Playback modes (per step and event-level). */
+const PLAYBACK_MODES = ['cue', 'clip'];
+
+/** Timeline views. */
+const VISUAL_MODES = ['circular', 'vertical'];
+
+/** [field, allowed values, value used when a link carries anything else]. */
+const ACTION_ENUMS = [
+    ['style', ACTION_STYLES, 'normal'],
+    ['hapticPattern', HAPTIC_PATTERNS, 'double'],
+    ['mode', PLAYBACK_MODES, null],
+];
+
+/** A known value, or the fallback (with a warning) for anything else. */
+function pickKnown(value, allowed, fallback, label, warnings) {
+    if (value == null) return fallback;
+    if (allowed.includes(value)) return value;
+    warnings.push('Ignored unknown ' + label + '.');
+    return fallback;
+}
+
 const KNOWN_TAGS = ['emphasis', 'alert', 'normal', 'clip', 'cue', 'countdown', 'no-countdown', 'no-notify'];
 
 /** True for a row tag the text format understands. */
@@ -385,12 +409,21 @@ function validateAndComplete(eventData) {
         }
         // timeMs is always worked out from time, never trusted from the input.
         const { timeMs, ...rest } = action;
+        // Fixed-choice fields: a link is data, and a value we don't know is
+        // never passed on (style once went raw into the page's HTML).
+        for (const [field, allowed, fallback] of ACTION_ENUMS) {
+            rest[field] = pickKnown(rest[field], allowed, fallback, 'step ' + (i + 1) + ' ' + field, warnings);
+        }
         if (Array.isArray(rest.countdownSeconds) && rest.countdownSeconds.length > MAX_COUNTDOWN_SEC) {
             warnings.push('Action ' + (i + 1) + ': countdown cut to ' + MAX_COUNTDOWN_SEC + ' seconds.');
             rest.countdownSeconds = capCountdown(rest.countdownSeconds);
         }
         return createTimelineAction(rest);
     });
+
+    const defaultHapticMode = pickKnown(eventData.defaultHapticMode, HAPTIC_MODES, null, 'haptic mode', warnings);
+    const defaultMode = pickKnown(eventData.defaultMode, PLAYBACK_MODES, 'cue', 'playback mode', warnings);
+    const visualMode = pickKnown(eventData.visualMode, VISUAL_MODES, 'circular', 'timeline view', warnings);
 
     if (warnings.length > 0) console.warn('Event data warnings:', warnings);
 
@@ -404,13 +437,13 @@ function validateAndComplete(eventData) {
         defaultNoticeSeconds: eventData.defaultNoticeSeconds ?? 10,
         defaultCountdownSeconds,
         defaultCountdown: eventData.defaultCountdown ?? null,
-        defaultHapticMode: eventData.defaultHapticMode ?? null,
+        defaultHapticMode,
         timeWindowSeconds: eventData.timeWindowSeconds ?? 60,
         repeatUntil: eventData.repeatUntil ?? null,
         repeatCount,
         codaGapSeconds,
-        defaultMode: eventData.defaultMode ?? 'cue',
-        visualMode: eventData.visualMode ?? 'circular',
+        defaultMode,
+        visualMode,
         briefing: eventData.briefing ?? null,
     };
 }

@@ -74,14 +74,21 @@
 <body>
 <div class="wrap">
     <header>
-        <p class="eyebrow">Conductor &middot; build v80</p>
+        <p class="eyebrow">Conductor &middot; build v81</p>
         <h1>What's new</h1>
         <p class="standfirst">What changed in each build, newest first. Your build number is at the bottom of the app's home screen.</p>
         <p><a href="./">&larr; Open Conductor</a> &middot; <a href="GUIDE.html">Getting Started Guide</a></p>
     </header>
 
+    <section class="release" id="v81">
+        <h2>v81 <span class="date">2026-12-13</span> <span class="tag">latest</span></h2>
+        <ul>
+            <li><strong>Security fix: a shared link can no longer carry hidden code.</strong> A specially made event link could run its own code in the app of the person who opened it. Everything in a link is now treated as plain text, and settings the app doesn&rsquo;t recognise are reset to their defaults. Update before you open links from people you don&rsquo;t know. Links made with the app keep working as before.</li>
+        </ul>
+    </section>
+
     <section class="release" id="v80">
-        <h2>v80 <span class="date">2026-11-25</span> <span class="tag">latest</span></h2>
+        <h2>v80 <span class="date">2026-11-25</span></h2>
         <ul>
             <li>The iPhone and Android sound-check pages show the current build number again.</li>
             <li>The test pages on the site are hidden from search engines.</li>
