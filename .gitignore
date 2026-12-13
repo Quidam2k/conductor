@@ -73,6 +73,8 @@ screengrab/
 # Session notes + plans are kept privately since v68
 notes/
 cascades/
+# Asks filed for this project by the local tooling (private)
+inbox/
 
 # Private names the hygiene test guards against (never tracked)
 tests/.private-names.txt
