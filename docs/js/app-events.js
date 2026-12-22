@@ -26,6 +26,8 @@ function currentOwnShare() {
     return ownShare && ownShare.event === state.event ? ownShare : null;
 }
 
+/** What the share buttons send as the page stands. A share reads this once, when
+ *  its button is pressed, and hands it on: it may change while the code is made. */
 function currentChoice() {
     return shareChoice.event === state.event ? shareChoice : { event: state.event, kind: 'this', id: null };
 }
@@ -92,9 +94,8 @@ function scriptFromDraft(draft, ownLead) {
     return { id: draft.id, title: draft.title || 'Untitled', event, holder: draft, isThis: false };
 }
 
-/** The scripts the current choice stands for. */
-async function chosenScripts(own) {
-    const { kind, id } = currentChoice();
+/** The scripts a choice stands for. */
+async function chosenScripts(own, { kind, id }) {
     const all = own.scripts = await scriptsOfEvent(own);
     const chosen = kind === 'this' ? all.filter(s => s.isThis)
         : kind === 'other' ? all.filter(s => s.id === id && s.event)
@@ -103,34 +104,33 @@ async function chosenScripts(own) {
     return chosen;
 }
 
-/** Title and description of what the share buttons send, for the share sheet. */
-function sharedThing() {
-    const { kind, id } = currentChoice();
+/** Title and description of what a choice sends, for the share sheet. */
+function sharedThing({ event: onScreen, kind, id } = currentChoice()) {
     const own = currentOwnShare();
     const code = currentCode();
     if (kind === 'whole') {
         const name = own ? eventNameFor(own.editor) : code.whole.opened.name;
-        return { title: String(name || state.event.title), description: '' };
+        return { title: String(name || onScreen.title), description: '' };
     }
     if (kind === 'other') {
         const event = own ? (own.scripts.find(s => s.id === id) || {}).event : code.whole.opened.scripts[id].event;
         if (event) return { title: String(event.title), description: event.description };
     }
-    return state.event;
+    return onScreen;
 }
 
 /** Shares run one after another, so two presses cannot make two keys. */
 let sharing = Promise.resolve();
 
 /**
- * The exact text to send for the current choice. Scripts made on this phone are
+ * The exact text to send for a choice. Scripts made on this phone are
  * signed here. Asks nothing: see readyToShare.
  * @returns {Promise<string>}
  */
-async function shareText() {
+async function shareText(choice) {
     const own = currentOwnShare();
     if (own) {
-        const text = sharing.then(() => ownShareText(own));
+        const text = sharing.then(() => ownShareText(own, choice));
         sharing = text.catch(() => {});
         return text;
     }
@@ -138,7 +138,7 @@ async function shareText() {
     // signed with a key of this phone: writing it again would drop the signature.
     const code = currentCode();
     if (code && code.whole) {
-        const { kind, id } = currentChoice();
+        const { kind, id } = choice;
         const { scripts } = code.whole.opened;
         // Rebuilt, so the notice for older apps is this app's own again
         if (kind === 'whole') return buildSeveralText(scripts.map(s => s.text));
@@ -148,24 +148,24 @@ async function shareText() {
     return eventToText(state.event);
 }
 
-async function ownShareText(own) {
-    let chosen = await chosenScripts(own);
+async function ownShareText(own, choice) {
+    let chosen = await chosenScripts(own, choice);
     let key = null;
     if (signsShare(own)) {
         try {
             key = await eventKeyFor(own.editor);
         } catch (e) {
-            if (e.code === 'KEY_NOT_KEPT') throw e;
+            if (e.code === 'KEY_NOT_KEPT' || e.code === 'BAD_NAME') throw e;
             // No storage, or no signing in this browser: there is no event key
             // yet to be missed, so it goes out unsigned and the card says so.
             console.warn('Not signed:', e);
             own.cannotSign = true;
         }
     }
-    if (key) chosen = await chosenScripts(own); // a new key clears their script ids
+    if (key) chosen = await chosenScripts(own, choice); // a new key clears their script ids
     const texts = [];
     for (const script of chosen) texts.push(key ? await signScript(key, script) : eventToText(script.event));
-    return currentChoice().kind === 'whole' ? buildSeveralText(texts) : texts[0];
+    return choice.kind === 'whole' ? buildSeveralText(texts) : texts[0];
 }
 
 /** Lost keys the person said to replace with a new one. */
@@ -184,6 +184,7 @@ async function eventKeyFor(editor) {
     };
     await updateDraft(editor, (now, all) => siblingKey(now, all) || {});
     if (hasKey(editor)) return editor.eventKey;
+    if (editor.badName) throw codedError('BAD_NAME', editor.badName.problem);
 
     const before = eventFields(editor);
     const { key, name } = await eventKeys.create(eventNameFor(editor));
@@ -294,7 +295,7 @@ const pastStartsAllowed = new Set();
  * nothing. Changes nothing: going back leaves the script and its event as they were.
  * @returns {Promise<boolean>} false when the person wants to go back
  */
-async function readyToShare() {
+async function readyToShare(choice = currentChoice()) {
     const own = currentOwnShare();
     if (own) await catchUp(own.editor);
     if (!signsShare(own)) return true;
@@ -307,7 +308,7 @@ async function readyToShare() {
 
     // Asked once per start time. Handing a running event to a latecomer signs
     // nothing new, so it asks nothing.
-    for (const { title, event, holder } of await chosenScripts(own)) {
+    for (const { title, event, holder } of await chosenScripts(own, choice)) {
         const { startTime, endTime } = event;
         const now = Date.now();
         if (!(new Date(startTime).getTime() < now) || pastStartsAllowed.has(startTime)) continue;
@@ -410,7 +411,9 @@ function drawSignatureCard(box, own, info, scriptCount) {
     }
     show('name-field', signs && !eventKey && scriptCount > 1);
     const nameInput = part('name-input');
-    if (document.activeElement !== nameInput) nameInput.value = eventNameFor(own.editor);
+    const { badName } = own.editor;
+    if (document.activeElement !== nameInput) nameInput.value = badName ? badName.typed : eventNameFor(own.editor);
+    part('name-error').textContent = badName ? badName.problem : '';
     show('unsigned-row', able);
     part('unsigned').checked = signing !== 'on';
     show('buttons', able);
@@ -435,6 +438,7 @@ for (const place of ['review', 'share']) {
         const { kind, id } = e.target.dataset;
         const before = currentChoice();
         shareChoice = { event: state.event, kind, id };
+        if (place === 'share') blankShareCode();
         if (place === 'share' && !(await readyToShare().catch(() => true))) shareChoice = before;
         await refreshShare();
     });
@@ -442,14 +446,17 @@ for (const place of ['review', 'share']) {
         const own = currentOwnShare();
         if (!own) return;
         if (e.target.classList.contains('ev-unsigned')) {
+            if (place === 'share') blankShareCode();
             await setSigning(own.editor, e.target.checked ? 'off' : 'on');
             if (place === 'share' && !(await readyToShare().catch(() => true))) await setSigning(own.editor, 'off');
             await refreshShare();
         } else if (e.target.classList.contains('ev-name-input')) {
-            const problem = eventNameProblem(e.target.value);
+            const typed = e.target.value;
+            const problem = eventNameProblem(typed);
+            own.editor.badName = problem ? { typed, problem } : null; // sharing waits until it is fixed
             $(place + '-event').querySelector('.ev-name-error').textContent = problem || '';
             if (!problem && !own.editor.eventKey) {
-                const eventName = cleanEventName(e.target.value);
+                const eventName = cleanEventName(typed);
                 await updateEvent(own.editor, now => now.eventKey ? {} : { eventName });
             }
         }
@@ -475,7 +482,9 @@ let shareOpener = null;
 
 /** Open the QR overlay for the current choice. */
 async function openShareOverlay(opener) {
-    if (!(await encodedToShare())) return;
+    const choice = currentChoice();
+    if (!(await encodedToShare(choice))) return;
+    shareChoice = choice;
     shareOpener = opener;
     await showQRDisplay();
     await refreshShare();
@@ -483,19 +492,30 @@ async function openShareOverlay(opener) {
 
 let codeTurn = 0;
 
+/** Take the code on show away while the next one is made: nobody should scan
+ *  what is no longer chosen. */
+function blankShareCode() {
+    codeTurn++;
+    $('qr-display-canvas').style.display = 'none';
+    $('qr-display-warning').textContent = 'Making the code...';
+    $('qr-display-warning').style.display = '';
+}
+
 /** Draw the code for the current choice: still, or moving when it is too long. */
 async function drawShareCode() {
-    const turn = ++codeTurn;
+    blankShareCode();
+    const turn = codeTurn;
+    const choice = currentChoice();
     const canvas = $('qr-display-canvas');
     const note = $('qr-display-warning');
     let encoded = null;
     try {
-        encoded = await getShareEncoded();
+        encoded = await getShareEncoded(choice);
     } catch (e) {
         note.textContent = 'Could not make a code. ' + e.message;
     }
     if (turn !== codeTurn) return;
-    $('qr-display-title').textContent = sharedThing().title;
+    $('qr-display-title').textContent = sharedThing(choice).title;
     const still = !!encoded && drawShareQR(canvas, shareBaseUrl() + '#' + encoded);
     if (encoded && !still) {
         note.textContent = 'This is too long for a still code, so it moves. The other phone scans it from inside Conductor, with Scan QR Code.';
@@ -852,6 +872,7 @@ $('btn-ek-own-event').addEventListener('click', async () => {
     if (!(await askConfirm('Take this script out of “' + eventNameFor(editor) + '”? It becomes an event of its own '
         + 'and gets a new badge when you share it.', 'Take it out', 'Leave it'))) return;
     await updateDraft(editor, eventFields({}));
+    shareChoice = { event: null, kind: 'this', id: null }; // there are no others now
     keyPanel.key = null;
     $('ek-status').textContent = 'This script is now an event of its own.';
     await drawKeyPanel();

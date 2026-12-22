@@ -318,19 +318,19 @@ function validateSharePassword() {
 
 /**
  * Get the encoded event string, encrypted if password is set.
+ * @param {Object} [choice] - what to send, as it was when the button was pressed
  * @returns {Promise<string>} Encoded event string (v1_, or v1f_/v1e_ when locked)
  */
-async function getShareEncoded() {
+async function getShareEncoded(choice = currentChoice(), password = state.sharePassword) {
     // An event this phone unlocked travels on as the identical locked code.
     // Checked first: it wins over a password box left ticked from an earlier
     // editor session, which belongs to a different event.
     if (isUnlockedProtectedEvent()) return state.codeSource.lockedCode;
-    const plain = await shareText();
-    if (!state.sharePassword) return encodeText(plain);
+    const plain = await shareText(choice);
+    if (!password) return encodeText(plain);
     // Locking takes a noticeable moment and gives a different code each time,
     // so one event + password is locked once: the QR, the link and the file
     // then all carry the same code, and presses made at once share the work.
-    const password = state.sharePassword;
     const cached = state.shareCache;
     if (cached && cached.plain === plain && cached.password === password) return cached.promise;
     const entry = { plain, password, promise: encodeTextEncrypted(plain, password) };
@@ -359,7 +359,7 @@ function isProtectedShare() {
  * the locked code (message previews, file lists, AirDrop banners), so a
  * protected event gets neutral ones.
  */
-function shareMeta() {
+function shareMeta(choice = currentChoice()) {
     if (isProtectedShare()) {
         return {
             title: 'Conductor event',
@@ -367,7 +367,7 @@ function shareMeta() {
             filename: 'conductor-event.html',
         };
     }
-    const { title, description } = sharedThing();
+    const { title, description } = sharedThing(choice);
     return {
         title,
         text: description || 'Join this Conductor event!',
@@ -380,11 +380,12 @@ function shareMeta() {
  * the code. Null when the person went back or it cannot be shared; they know.
  * @returns {Promise<string|null>}
  */
-async function encodedToShare() {
+async function encodedToShare(choice = currentChoice()) {
     if (!state.event || !validateSharePassword()) return null;
+    const password = state.sharePassword; // the one in force at the press, too
     try {
-        if (!(await readyToShare())) return null;
-        return await getShareEncoded();
+        if (!(await readyToShare(choice)) || choice.event !== state.event) return null;
+        return await getShareEncoded(choice, password);
     } catch (e) {
         const msg = 'Could not share this. ' + e.message;
         if (state.mode === 'editor-review') showShareFeedback(msg, 8000);
@@ -411,11 +412,12 @@ async function copyShareableLink() {
 }
 
 async function webShareEvent() {
-    const encoded = await encodedToShare();
+    const choice = currentChoice();
+    const encoded = await encodedToShare(choice);
     if (!encoded) return;
     try {
         const url = shareBaseUrl() + '#' + encoded;
-        const meta = shareMeta();
+        const meta = shareMeta(choice);
         await navigator.share({ title: meta.title, text: meta.text, url: url });
     } catch (e) {
         // User cancelled or share failed — no feedback needed
@@ -526,14 +528,15 @@ function updateBlocksFile() {
 
 async function shareBundleFile(includeEvent, triggerBtn) {
     if (updateBlocksFile()) return;
-    const encoded = includeEvent ? await encodedToShare() : null;
+    const choice = currentChoice();
+    const encoded = includeEvent ? await encodedToShare(choice) : null;
     if (includeEvent && !encoded) return;
+    const filename = includeEvent && state.event ? shareMeta(choice).filename : 'conductor.html';
     const origText = triggerBtn ? triggerBtn.textContent : '';
     if (triggerBtn) { triggerBtn.disabled = true; triggerBtn.textContent = 'Preparing...'; }
     try {
         const html = await buildBundledHTML(encoded);
         if (updateBlocksFile()) return; // it came in meanwhile
-        const filename = includeEvent && state.event ? shareMeta().filename : 'conductor.html';
         const file = new File([html], filename, { type: 'text/html' });
 
         // Try native file sharing

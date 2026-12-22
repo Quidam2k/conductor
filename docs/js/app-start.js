@@ -500,6 +500,7 @@ async function startBeam(packId, packName) {
  */
 async function startBeamEvent() {
     if (!state.event) return;
+    const choice = currentChoice();
     closeQRDisplay();
     const overlay = $('qr-beam-overlay');
     stopBeamLoop();
@@ -507,7 +508,7 @@ async function startBeamEvent() {
     beamSender.payloadType = 'event';
     beamSender.noun = 'event';
     beamSender.blockSize = 900;
-    const label = state.event.title || 'event';
+    const label = sharedThing(choice).title || 'event';
     $('qr-beam-title').textContent = 'Beam: ' + label;
     $('qr-beam-error').textContent = '';
     $('qr-beam-status').textContent = 'Preparing ' + label + '…';
@@ -521,7 +522,7 @@ async function startBeamEvent() {
 
     let encoded;
     try {
-        encoded = await getShareEncoded();
+        encoded = await getShareEncoded(choice);
     } catch (e) {
         $('qr-beam-status').textContent = '';
         $('qr-beam-error').textContent = 'Could not prepare this event — ' + (e.message || e);
@@ -627,9 +628,10 @@ $('btn-qr-display-copy-link').addEventListener('click', async () => {
 $('btn-qr-display-web-share').addEventListener('click', async () => {
     if (!state.event) return;
     try {
-        const encoded = await getShareEncoded();
+        const choice = currentChoice();
+        const encoded = await getShareEncoded(choice);
         const url = shareBaseUrl() + '#' + encoded;
-        const meta = shareMeta();
+        const meta = shareMeta(choice);
         await navigator.share({ title: meta.title, text: meta.text, url: url });
     } catch (e) {
         // User cancelled or share failed

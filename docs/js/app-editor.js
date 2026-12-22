@@ -39,6 +39,7 @@ function resetEditorState() {
         signedStart: null,      // start time of the last signed copy
         signing: 'on',          // 'on' | 'off' | 'old' (made before scripts were signed)
         note: '',               // a line shown on Step 1
+        badName: null,          // { typed, problem }: an event name that cannot be used
         copiedDescription: '',  // came from another script, so not typed here
     };
 }

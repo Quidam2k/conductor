@@ -70,6 +70,47 @@ test('a script opened before the event was shared elsewhere uses the event\'s ke
     expect(await h.keysHere(page)).toHaveLength(1);
 });
 
+test('what was chosen when the button was pressed goes out, whatever is tapped meanwhile', async ({ page }) => {
+    await h.threeScripts(page); // the green one is on screen
+    const send = (from, to) => page.evaluate(async ([from, to]) => {
+        // Hold the signing until the choice has changed
+        const real = eventKeys.seal;
+        let go;
+        const held = new Promise(r => { go = r; });
+        eventKeys.seal = async (...args) => { await held; return real(...args); };
+        const pick = (kind) => document.querySelector('#review-choices input[data-kind="' + kind + '"]').click();
+        pick(from);
+        const before = window.__clips.length;
+        $('btn-copy-code').click();
+        await new Promise(r => setTimeout(r, 200));
+        pick(to);
+        go();
+        while (window.__clips.length === before) await new Promise(r => setTimeout(r, 20));
+        eventKeys.seal = real;
+        return window.__clips[window.__clips.length - 1];
+    }, [from, to]);
+    expect((await h.openShared(page, await send('whole', 'this'))).scripts).toHaveLength(3);
+    expect(await h.openShared(page, await send('this', 'whole'))).toMatchObject({ kind: 'script', title: 'Green role' });
+});
+
+test('changing the choice takes the old code away at once, and the beam names what it sends', async ({ page }) => {
+    await h.threeScripts(page);
+    await page.click('#btn-show-qr');
+    await expect(page.locator('#qr-display-canvas')).toBeVisible();
+    await page.evaluate(() => {
+        const real = eventKeys.seal;
+        const held = new Promise(r => { window.__go = r; });
+        eventKeys.seal = async (...args) => { await held; return real(...args); };
+    });
+    await page.locator('#share-choices').getByLabel('The whole event: 3 scripts').check();
+    await expect(page.locator('#qr-display-canvas')).toBeHidden();
+    await expect(page.locator('#qr-display-warning')).toHaveText('Making the code...');
+    await page.evaluate(() => window.__go());
+    await expect(page.locator('#qr-display-canvas')).toBeVisible();
+    await page.click('#btn-qr-display-beam');
+    await expect(page.locator('#qr-beam-title')).toHaveText('Beam: Red role'); // the event's name
+});
+
 test('one role goes out alone, with the event\'s key', async ({ page }) => {
     await h.threeScripts(page);
     const mine = await h.openShared(page, await h.copyCode(page));
@@ -275,6 +316,34 @@ test('a script can be taken out of its event', async ({ page }) => {
     const after = await h.openShared(page, await h.copyCode(page));
     expect(after).toMatchObject({ state: 'signed', revision: 1 });
     expect(after.key).not.toBe(before.key);
+});
+
+test('a script taken out of its event goes out alone, though the whole event was chosen', async ({ page }) => {
+    await h.threeScripts(page);
+    await h.copyCode(page);
+    await page.locator('#review-choices').getByLabel('The whole event: 3 scripts').check();
+    await page.locator('#review-event').getByRole('button', { name: 'Event key' }).click();
+    await page.click('#btn-ek-own-event');
+    await page.click('#app-confirm-yes');
+    await page.click('#btn-ek-done');
+    await expect(page.locator('#review-choices')).toBeHidden();
+    expect(await h.openShared(page, await h.copyCode(page))).toMatchObject({ kind: 'script', title: 'Green role', state: 'signed' });
+});
+
+test('an event name that cannot be used stops sharing until it is fixed', async ({ page }) => {
+    await h.newScript(page, { title: 'One' });
+    await page.click('#btn-add-script');
+    await h.finishScript(page, { title: 'Two' });
+    const field = page.locator('#review-event .ev-name-input');
+    await field.fill('\u3164\u200b');
+    await page.click('#btn-copy-code');
+    await expect(page.locator('#share-feedback')).toContainText('Could not share this.');
+    await expect(page.locator('#review-event .ev-name-error')).not.toBeEmpty();
+    await expect(field).toHaveValue('\u3164\u200b');
+    expect(await page.evaluate(() => window.__clips.length)).toBe(0);
+    expect(await h.keysHere(page)).toHaveLength(0);
+    await field.fill('Parade');
+    expect(await h.openShared(page, await h.copyCode(page))).toMatchObject({ state: 'signed', name: 'Parade' });
 });
 
 test('a tab that still knew the event does not put a script back into it', async ({ page, context }) => {
