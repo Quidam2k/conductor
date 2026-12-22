@@ -46,8 +46,10 @@ function createCircularTimeline(canvas) {
     let windowSeconds = 60;
     let running = false;
 
-    // Pulse animation state
+    // Pulse animation state. Reduced motion holds the rings still; every
+    // other draw (and the countdown detection) still runs each frame.
     let pulsePhase = 0;
+    let reducedMotion = false;
 
     // Countdown tick callback state — fires when the displayed
     // countdown number transitions (e.g. 4→3), enabling RAF-synced beeps.
@@ -128,7 +130,7 @@ function createCircularTimeline(canvas) {
         drawCenterText(cx, cy, currentAction, timeline);
 
         // Advance pulse
-        pulsePhase = (pulsePhase + 0.03) % (Math.PI * 2);
+        if (!reducedMotion) pulsePhase = (pulsePhase + 0.03) % (Math.PI * 2);
     }
 
     // ─── Drawing helpers ────────────────────────────────────────
@@ -474,6 +476,15 @@ function createCircularTimeline(canvas) {
         getWindowSeconds() {
             return windowSeconds;
         },
+
+        /** Hold the trigger pulse still. */
+        setReducedMotion(on) {
+            reducedMotion = !!on;
+            if (reducedMotion) pulsePhase = 0;
+        },
+
+        /** @returns {number} */
+        getPulsePhase() { return pulsePhase; },
 
         /** Resize canvas (call on window resize). */
         resize,
