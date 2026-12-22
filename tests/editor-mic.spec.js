@@ -42,9 +42,9 @@ const live = (page) => page.evaluate(() => window.__mic.live());
 const card = (page) => page.locator('.ed-action-card').first();
 const block = (page) => card(page).locator('.ed-recording-section');
 
-/** Open the card and start recording in it. */
+/** Open the step's form and start recording in it. */
 async function recordInCard(page) {
-    await card(page).locator('.ed-action-header').click();
+    await card(page).locator('.ed-btn-edit').click();
     await block(page).locator('.ed-btn-record').click();
 }
 

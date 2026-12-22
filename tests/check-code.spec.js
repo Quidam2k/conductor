@@ -1,5 +1,5 @@
 const { test, expect } = require('@playwright/test');
-const { soon, sign, unsigned, several, encode, quiet, onScreen, openLink, hasStatus, join, newSigner } = require('./fixtures/check-helpers');
+const { soon, sign, unsigned, several, encode, quiet, onScreen, openHome, openLink, hasStatus, join, newSigner } = require('./fixtures/check-helpers');
 
 // "Check a Code": any text explained, nothing opened. And the ways into the
 // app that were there before signing.
@@ -98,7 +98,7 @@ test('unsigned links and pasted text open as before: calm, no extra question, sh
         return 'Title: Plain old event\nStart: ' + d.toISOString().slice(0, 19).replace('T', ' ') + '\nTimezone: UTC\n\n0:30 Freeze\n1:00 Unfreeze\n';
     })();
     for (const [what, input] of [['v1_ link', 'https://example.org/conductor/#' + plain], ['v1_ code', plain], ['no prefix', plain.slice(3)], ['JSON', JSON.stringify(body)], ['text', text]]) {
-        await page.goto('/');
+        await openHome(page);
         await page.fill('#input-paste', input);
         await page.click('#btn-load');
         await onScreen(page, 'preview');
@@ -128,8 +128,7 @@ test('a signed code opens from every way in, and is passed on letter for letter'
         }, c),
     };
     for (const [way, go] of Object.entries(ways)) {
-        await page.goto('/');
-        await onScreen(page, 'input');
+        await openHome(page);
         await go(code);
         await onScreen(page, 'preview');
         await expect(page.locator('#code-status'), way).toHaveAttribute('data-status', 'first-seen');

@@ -41,10 +41,17 @@ async function quiet(page) {
 
 const onScreen = (page, name) => expect(page.locator('#screen-' + name)).toHaveClass(/active/, { timeout: 10000 });
 
-/** Open a code the way a tapped link does, on a freshly loaded page. */
-async function openLink(page, code, screen = 'preview') {
+/** The home screen, as in a new tab: a reload would bring back the event this one had open. */
+async function openHome(page) {
+    await page.goto('/');
+    await page.evaluate(() => sessionStorage.clear());
     await page.goto('/');
     await onScreen(page, 'input');
+}
+
+/** Open a code the way a tapped link does, on a freshly loaded page. */
+async function openLink(page, code, screen = 'preview') {
+    await openHome(page);
     await page.evaluate((c) => { location.hash = c; }, code);
     await onScreen(page, screen);
 }
@@ -58,4 +65,4 @@ async function join(page, code) {
     await hasStatus(page, 'same-event');
 }
 
-module.exports = { app, encode, soon, sign, unsigned, several, quiet, onScreen, openLink, hasStatus, join, newSigner, signRaw, ev, script };
+module.exports = { app, encode, soon, sign, unsigned, several, quiet, onScreen, openHome, openLink, hasStatus, join, newSigner, signRaw, ev, script };
