@@ -2048,6 +2048,12 @@ function transitionTo(newMode) {
     }
     if (newMode !== state.mode) dismissConfirm();
 
+    // No recording outlives the screen it was started on
+    if (newMode !== state.mode) {
+        releaseMicrophone();
+        if (_batchRecorderState.isActive) closeBatchRecorder();
+    }
+
     // Step 1 is only saved by "Next". However else it is left (Cancel, Back,
     // a link), keep what was typed as a draft.
     if (state.mode === 'editor-info' && !isEditorScreen(newMode) && step1HasText()) {
@@ -4678,6 +4684,8 @@ function pruneEmptyEditorActions() {
 }
 
 function renderEditorTimeline() {
+    // Redrawing the list removes the Stop button, so stop listening first
+    releaseMicrophone();
     const list = $('ed-action-list');
     list.innerHTML = '';
     $('ed-timeline-error').textContent = '';
@@ -5025,11 +5033,14 @@ const _actionRecorders = {};
 function getActionRecorderState(actionIndex, kind = 'main') {
     const key = actionIndex + ':' + kind;
     if (!_actionRecorders[key]) {
-        _actionRecorders[key] = {
-            recorder: createVoiceRecorder(),
-            blob: null,
-            objectUrl: null,
+        const recorder = createVoiceRecorder();
+        // Another block took the microphone: this one is no longer recording
+        recorder.onReplaced = () => {
+            const section = $('ed-action-list').querySelector(
+                `.ed-recording-section.recording[data-action-index="${actionIndex}"][data-cue-kind="${kind}"]`);
+            if (section) updateRecordingSectionState(section, 'idle');
         };
+        _actionRecorders[key] = { recorder, blob: null, objectUrl: null };
     }
     return _actionRecorders[key];
 }
@@ -5308,6 +5319,8 @@ function startBatchRecorder(mode = 'all') {
         blob: null,
         objectUrl: null,
     };
+    _batchRecorderState.recorder.onReplaced = () => setBatchRecorderRecording(false);
+    setBatchRecorderRecording(false);
 
     showBatchRecorderUI();
 }
@@ -5430,6 +5443,7 @@ function closeBatchRecorder() {
     const saved = _batchRecorderState.saved;
     const overlay = $('batch-recorder-overlay');
     overlay.style.display = 'none';
+    releaseFocus();
 
     stopPlayAllCues();
 
@@ -5480,6 +5494,7 @@ $('btn-batch-record').addEventListener('click', async () => {
             setBatchRecorderRecording(true);
             await state_local.recorder.start();
         } catch (err) {
+            if (err.name === 'AbortError') return; // cancelled, nothing to report
             setBatchRecorderRecording(false);
             $('batch-error-msg').textContent = err.message;
             $('batch-error-msg').style.display = '';
@@ -5500,6 +5515,7 @@ $('btn-batch-record').addEventListener('click', async () => {
             $('batch-action-buttons').style.display = 'flex';
         } catch (err) {
             setBatchRecorderRecording(false);
+            if (err.name === 'AbortError') return;
             $('batch-error-msg').textContent = err.message;
             $('batch-error-msg').style.display = '';
         }
@@ -5707,6 +5723,7 @@ $('ed-action-list').addEventListener('click', (e) => {
                 updateRecordingSectionState(section, 'recording');
                 await recState.recorder.start();
             } catch (err) {
+                if (err.name === 'AbortError') return; // cancelled, nothing to report
                 updateRecordingSectionState(section, 'error', err.message);
             }
         })();
@@ -5725,7 +5742,8 @@ $('ed-action-list').addEventListener('click', (e) => {
                 showRecordingPreview(section, blob);
                 updateRecordingSectionState(section, 'preview');
             } catch (err) {
-                updateRecordingSectionState(section, 'error', err.message);
+                if (err.name === 'AbortError') updateRecordingSectionState(section, 'idle');
+                else updateRecordingSectionState(section, 'error', err.message);
             }
         })();
         return;
@@ -7709,6 +7727,9 @@ window.addEventListener('hashchange', () => {
 // Back gesture / browser back: walk back one screen instead of leaving the
 // app (transitions push history entries — see transitionTo). From the input
 // screen, keep unwinding so back exits the app normally.
+// Leaving the page (or its being frozen in the back cache) frees the microphone
+window.addEventListener('pagehide', () => releaseMicrophone());
+
 window.addEventListener('popstate', (e) => {
     // A new #fragment fires popstate before hashchange: leave it to the
     // hashchange handler, which asks first when live or practice is running.
