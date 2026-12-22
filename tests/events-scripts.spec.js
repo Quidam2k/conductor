@@ -97,6 +97,57 @@ test('Practice offers the same choices', async ({ page }) => {
     expect(opened.scripts).toHaveLength(3);
 });
 
+test('sharing from Live offers the same choices and leaves the performance alone', async ({ page, browserName }) => {
+    test.setTimeout(60000);
+    await page.addInitScript(() => {
+        window.__locks = 0; // screen locks held
+        const request = async () => {
+            window.__locks++;
+            let held = true;
+            return { release: async () => { if (held) { held = false; window.__locks--; } } };
+        };
+        Object.defineProperty(navigator, 'wakeLock', { value: { request }, configurable: true });
+    });
+    await h.goHome(page);
+    await h.newScript(page, { title: 'Red role', minutes: 10 });
+    await page.click('#btn-add-script');
+    await h.finishScript(page, { title: 'Blue role' });
+    await page.click('#btn-preview-from-editor');
+    await h.onScreen(page, 'screen-preview');
+    await page.click('#btn-go-live');
+    await page.click('#btn-preflight-go');
+    await h.onScreen(page, 'screen-live');
+    await expect.poll(() => page.evaluate(() => window.__locks)).toBe(1); // everything is running now
+    const baked = browserName === 'chromium';
+    if (baked) await expect.poll(() => page.evaluate(() => state.bakedActive && !$('baked-track').paused), { timeout: 15000 }).toBe(true);
+    const running = () => page.evaluate(() => ({ enterGen, audioIntervalId, src: $('baked-track').src, end: state.liveEndMs }));
+    const before = await running();
+    await page.evaluate(() => {
+        window.__stops = 0;
+        $('baked-track').addEventListener('pause', () => { window.__stops++; });
+        $('baked-track').addEventListener('seeking', () => { window.__stops++; });
+    });
+
+    await page.getByRole('button', { name: 'Share via QR code' }).click();
+    await expect(page.locator('#qr-display-title')).toHaveText('Blue role');
+    await page.locator('#share-choices').getByLabel('The whole event: 2 scripts').check();
+    await page.click('#btn-qr-display-copy-link');
+    await expect.poll(() => page.evaluate(() => window.__clips.length)).toBe(1);
+    const opened = await h.openShared(page, (await page.evaluate(() => window.__clips[0])).split('#')[1]);
+    expect(opened.scripts.map(s => s.state)).toEqual(['signed', 'signed']);
+    await page.click('#btn-qr-display-beam');
+    await page.click('#btn-qr-beam-close');
+
+    await h.onScreen(page, 'screen-live');
+    expect(await running()).toEqual(before);
+    expect(await page.evaluate(() => window.__locks)).toBe(1); // the screen still stays on
+    if (baked) expect(await page.evaluate(() => [window.__stops, $('baked-track').paused])).toEqual([0, false]);
+
+    await page.click('#btn-live-stop');
+    await page.click('#app-confirm-yes');
+    await expect.poll(() => page.evaluate(() => window.__locks)).toBe(0);
+});
+
 test('somebody else\'s whole event is passed on whole or in part, word for word', async ({ page, browser }) => {
     await h.threeScripts(page);
     await page.locator('#review-choices').getByLabel('The whole event: 3 scripts').check();

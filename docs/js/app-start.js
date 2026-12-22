@@ -517,7 +517,7 @@ async function startBeamEvent() {
     $('btn-qr-beam-smaller').disabled = false;
     overlay.style.display = 'flex';
     trapFocus(overlay);
-    requestWakeLock();  // the loop is useless with the screen off
+    if (!state.wakeLock) requestWakeLock();  // Practice and Live hold it already
 
     let encoded;
     try {
@@ -591,7 +591,7 @@ function renderBeamFrame() {
 function closeBeamOverlay() {
     stopBeamLoop();
     beamSender.payload = null;
-    releaseWakeLock();  // beam never overlaps practice/live, safe to drop
+    if (state.mode !== 'practice' && state.mode !== 'live') releaseWakeLock(); // those still need it
     $('qr-beam-overlay').style.display = 'none';
     releaseFocus();
 }

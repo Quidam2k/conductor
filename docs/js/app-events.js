@@ -526,10 +526,9 @@ function playMovingCode(canvas, encoded, wanted) {
     }, Math.round(1000 / beamSender.fps));
 }
 
-// The Live button is not on the page yet.
 for (const id of ['btn-show-qr', 'btn-share-qr-preview', 'btn-share-qr-practice', 'btn-share-qr-live']) {
     const button = $(id);
-    if (button) button.addEventListener('click', (e) => {
+    button.addEventListener('click', (e) => {
         e.stopImmediatePropagation(); // app-start.js opens it without asking or choosing
         openShareOverlay(button);
     });
