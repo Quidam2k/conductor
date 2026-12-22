@@ -58,4 +58,6 @@ test('"Say only this" uses a recorded lead-in for steps with no recording', asyn
     await expect(page.locator('#screen-editor-review')).toHaveClass(/active/);
     const r = await built(page);
     expect(r).toMatchObject({ alone: true, packs: [r.ownPack] });
+    // The others need the voice pack, so it is offered for sharing
+    await expect(page.locator('#ed-voice-share-card')).toBeVisible();
 });

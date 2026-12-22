@@ -6290,6 +6290,8 @@ function renderEditorReview() {
             usedVoiceCues.add(action.cue);
         }
     }
+    // With "Say only this", the lead-in alone makes the voice pack needed
+    if (state.editor.leadInAlone && state.editor.ownLead) usedVoiceCues.add('prep-lead');
     const voiceCard = $('ed-voice-share-card');
     if (usedVoiceCues.size > 0) {
         $('ed-voice-share-count').textContent = usedVoiceCues.size + ' recorded ' +
