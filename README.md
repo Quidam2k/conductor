@@ -2,6 +2,8 @@
 
 **Coordinate groups in real time with shared timed cues. No accounts, no servers, no app required.**
 
+**How do I…?** Short answers about making, sending and joining events are at the top of the [guide](https://quidam2k.github.io/conductor/GUIDE.html#how-do-i).
+
 **Got an iPhone? We need testers → [Help Us Test](https://quidam2k.github.io/conductor/test/)**
 
 **[▶ Open Conductor](https://quidam2k.github.io/conductor/)** · [Try the demo](https://quidam2k.github.io/conductor/index.html?demo) · [Getting started](https://quidam2k.github.io/conductor/start.html) · [What's new](https://quidam2k.github.io/conductor/changelog.html)
@@ -44,14 +46,14 @@ You don't have to be in the room to help. Record a few voice cues in your own vo
 - **No Accounts** — No signup, no tracking, no data collection
 - **Encryption** — Events can be password-protected with AES-256-GCM encryption (`v1f_` prefix; older `v1e_` links still open)
 - **Event Editor** — Built-in 3-step wizard with timeline builder, live preview, and practice mode
-- **Resource Packs** — Optional zip files with real voice cues (spoken cues that work even from a pocket). Record cues in your own voice right in the editor and share them as a pack
+- **Resource Packs** — Optional zip files with real voice recordings or sound effects. Record cues in your own voice right in the editor and share them as a pack
 - **Briefing Blocks** — Pre-event briefings displayed before coordination begins
 - **QR Scanning** — Camera-based QR scanning for phone-to-phone event sharing
 - **QR Beam** — Animated-QR, device-to-device transfer for events *and* resource packs — moves a desktop-built or oversized event onto a phone with no network (build at a keyboard, beam to the phone you'll carry)
 - **Adjustable Text Size** — A four-step whole-UI zoom on the home screen and every event screen, so cues stay readable at arm's length and can be bumped up mid-event
 - **Event Drafts** — Save work-in-progress events to IndexedDB, resume editing later
 - **Bundle Sharing** — Download a self-contained HTML file with both the app and your event baked in
-- **Multi-Format Input** — Paste event codes, use the text editor format, import JSON, or open files
+- **Multi-Format Input** — Paste event codes, event text or JSON, or open files
 - **Practice Mode** — Rehearse at variable speed (1-5x) before the real event
 - **Cues and Clips** — Each step is either a *cue* (beeps count a person in to act or speak) or a *clip* (the phone itself plays a recording — no beeps, any length, clips can overlap). Mix both in one event; a phone on a speaker becomes part of the show
 - **Repeat** — Loop the whole sequence a set number of times or until a clock time, with an optional pause between rounds

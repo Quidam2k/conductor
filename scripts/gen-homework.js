@@ -246,7 +246,7 @@ function htmlShell(bodyHtml, generatedLinePlain) {
 '        :root {\n' +
 '            --bg: #0f0f23; --bg-surface: #171733; --bg-elevated: #1f1f42;\n' +
 '            --text: #e8e6e3; --text-secondary: rgba(232, 230, 227, 0.7);\n' +
-'            --text-dim: rgba(232, 230, 227, 0.4);\n' +
+'            --text-dim: rgba(232, 230, 227, 0.6);\n' +
 '            --accent-blue: #5ba3ff; --accent-green: #34d399; --accent-gold: #f0b429;\n' +
 '            --accent-purple: #a78bfa; --accent-red: #ff4757;\n' +
 '        }\n' +
@@ -326,7 +326,7 @@ bodyHtml + '\n' +
 '        &nbsp;&middot;&nbsp;\n' +
 '        <a href="start.html">Getting Started</a>\n' +
 '        &nbsp;&middot;&nbsp;\n' +
-'        <a href="GUIDE.html">Full Guide</a>\n' +
+'        <a href="GUIDE.html" style="display:inline-block; min-height:24px; padding:4px 0; line-height:24px;">Full Guide</a>\n' +
 '        &nbsp;&middot;&nbsp;\n' +
 '        <a href="https://github.com/Quidam2k/conductor/issues" style="color:var(--accent-gold);">Send Your Contribution</a>\n' +
 '    </p>\n' +
