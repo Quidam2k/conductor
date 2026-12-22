@@ -4814,7 +4814,7 @@ function createActionDetails(action) {
     ];
     if (action.pack && action.cue) {
         rows.push(['Pack cue', `${action.pack} / ${action.cue}`]);
-        if (action.fallbackText) rows.push(['TTS fallback', action.fallbackText]);
+        if (action.fallbackText) rows.push(['Spoken if missing', action.fallbackText]);
     }
     details.innerHTML = rows.map(([label, value]) =>
         `<div class="ed-detail-row"><span class="ed-detail-label">${escapeHtml(label)}</span><span class="ed-detail-value">${escapeHtml(String(value))}</span></div>`
@@ -4972,13 +4972,13 @@ function createActionEditForm(action, index) {
         <label class="field-label">Resource Pack</label>
         <div style="font-size:14px; color:var(--text-dim); margin:2px 0 4px;">Pick <strong>My Voice</strong> to record your own cues now, or a pre-made pack for ready audio.</div>
         <select class="field-select ed-pack-select" aria-label="Resource pack">
-            <option value="">None (TTS only)</option>
+            <option value="">None (spoken by the phone)</option>
         </select>
-        <div class="ed-tts-hint" style="font-size:14px; color:var(--text-dim); margin-top:4px;">With TTS only, the action text above is spoken aloud.</div>
+        <div class="ed-tts-hint" style="font-size:14px; color:var(--text-dim); margin-top:4px;">With no recording, the phone speaks the action text above.</div>
         <select class="field-select ed-cue-select" aria-label="Cue" style="display:none; margin-top:6px;">
             <option value="">Select a cue...</option>
         </select>
-        <input type="text" class="field-input ed-fallback-text" aria-label="TTS fallback text" placeholder="TTS fallback text" style="display:none; margin-top:6px;" value="${escapeHtml(action.fallbackText || action.action)}" maxlength="80">
+        <input type="text" class="field-input ed-fallback-text" aria-label="Words to speak if the recording is missing" placeholder="Words to speak if the recording is missing" style="display:none; margin-top:6px;" value="${escapeHtml(action.fallbackText || action.action)}" maxlength="80">
 
         ${recordingBlockHtml(index, 'main', action)}
 
@@ -6789,7 +6789,7 @@ async function importPackFromFile(file, statusEl = $('import-status')) {
         }
         if (validation && validation.uncovered.length > 0) {
             const warns = validation.uncovered;
-            problems += `\u26A0 ${warns.length} action${warns.length === 1 ? '' : 's'} will fall back to TTS:\n` +
+            problems += `\u26A0 ${warns.length} action${warns.length === 1 ? '' : 's'} will be spoken by the phone instead:\n` +
                 some(warns.map(w => `"${w.action}" (${w.event} @ ${w.time})`));
         }
 
