@@ -1,7 +1,7 @@
 const { test, expect } = require('@playwright/test');
-const zlib = require('zlib');
 const fs = require('fs');
 const path = require('path');
+const { MB, text, buildZip, CUE, manifestOf, packOf } = require('./pack-zip');
 
 // ═════════════════════════════════════════════════════════════════════
 // Packs and beams come from strangers. A zip can lie about sizes, name the
@@ -10,54 +10,20 @@ const path = require('path');
 // always accepted must still import.
 // ═════════════════════════════════════════════════════════════════════
 
-const MB = 1024 * 1024;
-const text = (v) => Buffer.from(typeof v === 'string' ? v : JSON.stringify(v));
-
 /**
- * Zip builder that can lie. file: { name, data, deflate, declared }
- * declared = the uncompressed size written in the headers.
+ * Import through the app; report the message, what is stored, how long it took
+ * and the most any one inflate produced (output thrown away still costs time
+ * and memory, so "rejected in the end" is not enough).
  */
-function buildZip(files) {
-    const locals = [], centrals = [];
-    let offset = 0;
-    for (const f of files) {
-        const name = Buffer.from(f.name);
-        const body = f.deflate ? zlib.deflateRawSync(f.data) : f.data;
-        const declared = f.declared === undefined ? f.data.length : f.declared;
-        const lh = Buffer.alloc(30);
-        lh.writeUInt32LE(0x04034b50, 0);
-        lh.writeUInt16LE(f.deflate ? 8 : 0, 8);
-        lh.writeUInt32LE(body.length, 18);
-        lh.writeUInt32LE(declared, 22);
-        lh.writeUInt16LE(name.length, 26);
-        const ce = Buffer.alloc(46);
-        ce.writeUInt32LE(0x02014b50, 0);
-        ce.writeUInt16LE(f.deflate ? 8 : 0, 10);
-        ce.writeUInt32LE(body.length, 20);
-        ce.writeUInt32LE(declared, 24);
-        ce.writeUInt16LE(name.length, 28);
-        ce.writeUInt32LE(offset, 42);
-        locals.push(lh, name, body);
-        centrals.push(ce, name);
-        offset += 30 + name.length + body.length;
-    }
-    const cd = Buffer.concat(centrals);
-    const eocd = Buffer.alloc(22);
-    eocd.writeUInt32LE(0x06054b50, 0);
-    eocd.writeUInt16LE(files.length, 8);
-    eocd.writeUInt16LE(files.length, 10);
-    eocd.writeUInt32LE(cd.length, 12);
-    eocd.writeUInt32LE(offset, 16);
-    return Buffer.concat([...locals, cd, eocd]).toString('base64');
-}
-
-const CUE = { name: 'a.mp3', data: Buffer.alloc(500, 7) };
-const manifestOf = (extra) => ({ id: 'probe', name: 'Probe', version: '1.0.0', cues: { a: 'a.mp3' }, ...extra });
-const packOf = (manifest, ...files) => buildZip([{ name: 'manifest.json', data: text(manifest) }, ...files]);
-
-/** Import through the app; report the message, what is stored, and how long it took. */
 async function importZip(page, b64) {
     return page.evaluate(async (b) => {
+        let mostInflated = 0;
+        const push = pako.Inflate.prototype.push;
+        pako.Inflate.prototype.push = function (...args) {
+            const ok = push.apply(this, args);
+            mostInflated = Math.max(mostInflated, this.strm.total_out);
+            return ok;
+        };
         const bytes = Uint8Array.from(atob(b), c => c.charCodeAt(0));
         const mgr = createResourcePackManager();
         const out = { error: null };
@@ -66,8 +32,12 @@ async function importZip(page, b64) {
             const r = await mgr.importPackWithValidation(bytes.buffer);
             out.manifest = r.manifest;
             out.validation = r.validation;
+            out.missingCues = r.missingCues;
+            out.badEvents = r.badEvents;
         } catch (e) { out.error = String(e.message); }
         out.ms = performance.now() - t0;
+        out.mostInflated = mostInflated;
+        pako.Inflate.prototype.push = push;
         const db = await openPackDB();
         out.packs = (await idbGetAll(db, 'manifests')).map(m => m.id);
         out.audioKeys = await new Promise(res => {
@@ -80,7 +50,7 @@ async function importZip(page, b64) {
     }, b64);
 }
 
-test.beforeEach(async ({ page }) => { await page.goto('/test-qrbeam.html'); await page.goto('/'); });
+test.beforeEach(async ({ page }) => { await page.goto('/'); });
 
 const rejected = {
     'deflate stream bigger than declared': [
@@ -109,8 +79,9 @@ const rejected = {
     'events holding null': [() => packOf(manifestOf({ events: [null] }), CUE), /"events" must be a list/],
     'too many events': [
         () => packOf(manifestOf({ events: Array(501).fill({ file: 'e' }) }), CUE), /too many events/],
-    'an event file over 5 MB': [
-        () => packOf(manifestOf({ events: [{ file: 'e' }] }), CUE, { name: 'e', data: Buffer.alloc(6 * MB, 32), deflate: true }), /File too large: e /],
+    'event files that add up past 100 MB': [
+        () => packOf(manifestOf({ events: Array(300).fill({ file: 'e' }) }), CUE,
+            { name: 'e', data: Buffer.alloc(4 * MB, 32), deflate: true }), /too large .*max 100 MB/],
     'the built-in voice id': [() => packOf(manifestOf({ id: '__robot' }), CUE), /"id" must be/],
     'the id __proto__': [() => packOf('{"id":"__proto__","name":"x","cues":{}}'), /"id" must be/],
     'an id with a colon': [() => packOf(manifestOf({ id: 'a:b' }), CUE), /"id" must be/],
@@ -124,9 +95,98 @@ for (const [name, [zip, message]] of Object.entries(rejected)) {
         expect(r.error.length).toBeLessThan(200);
         expect(r.packs).toEqual([]);
         expect(r.audioKeys).toEqual([]);
+        expect(r.events).toEqual([]);
         expect(r.ms).toBeLessThan(10000);
+        // 50 MB file cap, or the declared size plus one 16 KB slice of input
+        expect(r.mostInflated).toBeLessThan(name.startsWith('deflate stream bigger') ? 20 * MB : 51 * MB);
     });
 }
+
+test('a write that throws halfway stores nothing', async ({ page }) => {
+    // Data nested thousands deep makes put() itself throw, after the manifest
+    // and audio were already queued.
+    await page.evaluate(() => {
+        const put = IDBObjectStore.prototype.put;
+        IDBObjectStore.prototype.put = function (value, ...rest) {
+            if (value && value.packId) throw new RangeError('Maximum call stack size exceeded');
+            return put.call(this, value, ...rest);
+        };
+    });
+    const r = await importZip(page, packOf(manifestOf({ events: [{ file: 'e.json' }] }), CUE,
+        { name: 'e.json', data: text({ title: 'E', timeline: [] }) }));
+    expect(r.error).toMatch(/could not be stored/);
+    expect(r.packs).toEqual([]);
+    expect(r.audioKeys).toEqual([]);
+});
+
+test('one damaged bundled event is skipped and named; the pack still imports', async ({ page }) => {
+    const r = await importZip(page, packOf(
+        manifestOf({ events: [{ file: 'big', name: 'Big' }, { file: 'lies', name: 'Lies' }, { file: 'ok', name: 'Ok' }] }), CUE,
+        { name: 'big', data: Buffer.alloc(6 * MB, 32), deflate: true },
+        { name: 'lies', data: text('{"title":"x"}'), deflate: true, declared: 5 },
+        { name: 'ok', data: text({ title: 'Ok', timeline: [] }) }));
+    expect(r.error).toBeNull();
+    expect(r.badEvents).toEqual(['Big', 'Lies']);
+    expect(r.events.map(e => e.name)).toEqual(['Ok']);
+});
+
+test('a cue with no audio file is reported and does not count as covered', async ({ page }) => {
+    const step = (extra) => ({ pack: 'probe', action: 'x', ...extra });
+    const r = await importZip(page, packOf(
+        manifestOf({ cues: { a: 'a.mp3', gone: 'gone.mp3' }, events: [{ file: 'e.json' }] }), CUE,
+        { name: 'e.json', data: text({ title: 'E', timeline: [step({ cue: 'a' }), step({ cue: 'gone' }), step({ randomCues: ['gone', 'a'] })] }) }));
+    expect(r.missingCues).toEqual(['gone']);
+    expect([r.validation.covered, r.validation.total]).toEqual([2, 3]);
+    expect(r.validation.uncovered.map(u => u.cue)).toEqual(['gone']);
+});
+
+test('updating or deleting a pack leaves nothing of the old copy behind', async ({ page }) => {
+    const both = manifestOf({ cues: { a: 'a.mp3', old: 'a.mp3' }, events: [{ file: 'e.json' }] });
+    await importZip(page, packOf(manifestOf({ id: 'probe-2' }), CUE)); // a neighbour, never touched
+    await importZip(page, packOf(both, CUE, { name: 'e.json', data: text({ title: 'E', timeline: [] }) }));
+    const updated = await importZip(page, packOf(manifestOf(), CUE));
+    expect(updated.audioKeys).toEqual(['probe-2:a', 'probe:a']);
+    expect(updated.events).toEqual([]);
+
+    const left = await page.evaluate(async () => {
+        const db = await openPackDB();
+        // An orphan from a build that did not clean up
+        const tx = db.transaction('audio', 'readwrite');
+        const done = idbCommitted(tx);
+        tx.objectStore('audio').put(new ArrayBuffer(4), 'probe:orphan');
+        await done;
+        await packManager.deletePack('probe');
+        return new Promise(res => {
+            const q = db.transaction('audio').objectStore('audio').getAllKeys();
+            q.onsuccess = () => { db.close(); res(q.result); };
+        });
+    });
+    expect(left).toEqual(['probe-2:a']);
+});
+
+test('decoded audio has its own limit, and cues with the same audio share it', async ({ page }) => {
+    const files = [1, 2, 3, 4, 5, 6].map(n => ({ name: 'f' + n, data: Buffer.alloc(100, n) }));
+    const own = packOf(manifestOf({ id: 'many', cues: Object.fromEntries(files.map(f => [f.name, f.name])) }), ...files);
+    const same = packOf(manifestOf({ id: 'same', cues: Object.fromEntries([...Array(2000)].map((_, i) => ['c' + i, 'f1'])) }), files[0]);
+    const r = await page.evaluate(async (zips) => {
+        let decodes = 0;
+        window.AudioContext = class {
+            async decodeAudioData() { decodes++; return { length: 25 * 1024 * 1024, numberOfChannels: 1 }; } // 100 MB each
+        };
+        const mgr = createResourcePackManager();
+        const out = {};
+        for (const [id, b] of Object.entries(zips)) {
+            await mgr.importPack(Uint8Array.from(atob(b), c => c.charCodeAt(0)).buffer);
+            decodes = 0;
+            const first = await mgr.ensurePackLoaded(id);
+            const again = await mgr.ensurePackLoaded(id);
+            out[id] = { decodes, ok: first.ok, reason: first.reason, decoded: first.decoded, againOk: again.ok };
+        }
+        return out;
+    }, { many: own, same });
+    expect(r.many).toEqual({ decodes: 5, ok: false, reason: 'too-much-audio', decoded: 4, againOk: false });
+    expect(r.same).toEqual({ decodes: 1, ok: true, decoded: 2000, againOk: true });
+});
 
 test('pack ids people already use still import', async ({ page }) => {
     for (const id of ['demo-the-stillness', 'voice-ab12', 'My_Pack 2.0', 'constructor', 'été']) {
@@ -226,7 +286,7 @@ test('first recording of a step named like a built-in keeps its clip', async ({ 
 
 // ─── Beams ───────────────────────────────────────────────────────────
 
-/** Feed frames built in the page to a fresh decoder; returns the statuses. */
+/** Page-side source: build one beam frame from a header and a body. */
 const beamFrame = `(h, body) => {
     const f = new Uint8Array(18 + body.length), v = new DataView(f.buffer);
     v.setUint8(0, 1); v.setUint8(1, h.type); v.setUint16(2, h.k, true); v.setUint16(4, h.blockSize, true);
@@ -237,13 +297,21 @@ const beamFrame = `(h, body) => {
 
 test('beam: a payload that unpacks past the cap ends in too-large', async ({ page }) => {
     const r = await page.evaluate(() => ['pack', 'event', 'any'].map((payloadType) => {
-        const enc = createBeamEncoder(new Uint8Array(6 * 1024 * 1024), { payloadType });
+        const enc = createBeamEncoder(new Uint8Array(64 * 1024 * 1024), { payloadType });
         const dec = createBeamDecoder();
-        let last;
+        let last, inflated = 0;
+        const push = pako.Inflate.prototype.push;
+        pako.Inflate.prototype.push = function (...args) {
+            const ok = push.apply(this, args);
+            inflated = this.strm.total_out;
+            return ok;
+        };
         for (let s = 0; s < enc.k; s++) last = dec.addFrame(enc.frameAt(s));
-        return [last.status, last.reason, dec.getPayload(), dec.hasFailed()];
+        pako.Inflate.prototype.push = push;
+        return [last.status, last.reason, dec.getPayload(), dec.hasFailed(), inflated > 0 && inflated < 20 * 1024 * 1024];
     }));
-    for (const one of r) expect(one).toEqual(['error', 'too-large', null, true]);
+    // The last value: it stopped early, not after unpacking all 64 MB
+    for (const one of r) expect(one).toEqual(['error', 'too-large', null, true, true]);
 });
 
 test('beam: an absurd header is refused before latching, and a real transfer still starts', async ({ page }) => {
