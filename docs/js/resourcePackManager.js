@@ -24,7 +24,7 @@ const RPM_STORE_EVENTS = 'events';
 const RPM_MAX_PACK_BYTES = 100 * 1024 * 1024; // everything one pack unpacks to
 const RPM_MAX_FILE_BYTES = 50 * 1024 * 1024;  // one audio file
 const RPM_MAX_TEXT_BYTES = 5 * 1024 * 1024;   // manifest.json, or all event scripts together
-const RPM_MAX_DECODED_BYTES = 400 * 1024 * 1024; // one pack in memory, ready to play: about 35 min of mono
+const RPM_MAX_DECODED_BYTES = 400 * 1024 * 1024; // all sounds held ready to play, any pack: about 35 min of mono
 const RPM_MAX_CUES = 5000;
 const RPM_MAX_EVENTS = 500;
 
@@ -403,6 +403,15 @@ function createResourcePackManager() {
     /** @type {Map<string, Object>} Packs loaded into bufferCache → their load report */
     const loadedPacks = new Map();
 
+    /** @type {Map<string, {length: number, numberOfChannels: number}|null>} Cues with no room in memory → their size, once measured */
+    const leftOut = new Map();
+
+    /** Goes up whenever a pack's stored copy changes, so a load under way can tell */
+    let generation = 0;
+
+    /** @type {Promise} One load at a time, so together they keep to one limit */
+    let loadQueue = Promise.resolve();
+
     // ─── DB lifecycle ────────────────────────────────────────────
 
     /** @type {Promise<IDBDatabase>|null} */
@@ -643,10 +652,11 @@ function createResourcePackManager() {
 
     /** Drop what memory holds of a pack whose stored copy changed. */
     function forgetPack(packId, manifest) {
-        loadedPacks.delete(packId);
-        for (const [key] of bufferCache) {
-            if (key.startsWith(packId + ':')) {
-                bufferCache.delete(key);
+        generation++;
+        // Also a neighbour "packId:more" from an older build: it just loads again
+        for (const map of [bufferCache, loadedPacks]) {
+            for (const key of map.keys()) {
+                if (key === packId || key.startsWith(packId + ':')) map.delete(key);
             }
         }
         if (_lastSyntheticManifest && _lastSyntheticManifest.id === packId) {
@@ -706,11 +716,126 @@ function createResourcePackManager() {
      *
      * @param {string} packId
      * @returns {Promise<{packId: string, ok: boolean, reason?: string, cueCount?: number, decoded?: number, failed?: number, missing?: number, cached?: boolean}>}
-     *          reason 'too-much-audio': the cues past the memory limit were not loaded
+     *          reason 'too-much-audio': cues past the memory limit were not loaded
      */
-    async function ensurePackLoaded(packId) {
+    function ensurePackLoaded(packId) {
+        return queueLoad(() => loadPack(startLoad([packId], () => true), packId, false));
+    }
+
+    /**
+     * Pre-load every pack an event uses. The cues it plays go in first, so when
+     * the packs hold more than fits in memory, what is left out is not needed.
+     * @param {Array<Object>} timeline - The event's actions
+     * @returns {Promise<Object[]>} One ensurePackLoaded report per pack
+     *          (reason 'error' if loading it threw)
+     */
+    function loadEventPacks(timeline) {
+        const packIds = new Set();
+        const needed = new Set();
+        for (const { pack, cue, randomCues } of timeline) {
+            if (!pack) continue;
+            packIds.add(pack);
+            for (const id of [cue, 'prep-lead'].concat(Array.isArray(randomCues) ? randomCues : [])) {
+                needed.add(pack + ':' + id);
+            }
+        }
+        return queueLoad(async () => {
+            const load = startLoad([...packIds], (key) => needed.has(key));
+            const reports = new Map();
+            for (const neededOnly of [true, false]) {
+                for (const id of packIds) {
+                    reports.set(id, await loadPack(load, id, neededOnly).catch(e =>
+                        ({ packId: id, ok: false, reason: 'error', error: String((e && e.message) || e) })));
+                }
+            }
+            return [...reports.values()];
+        });
+    }
+
+    function queueLoad(run) {
+        const result = loadQueue.then(run);
+        loadQueue = result.catch(() => {});
+        return result;
+    }
+
+    /**
+     * What one load works with.
+     * @param {string[]} packIds - Packs to keep; any other makes room when needed
+     * @param {function(string): boolean} isNeeded - Cache keys to keep above the rest
+     */
+    function startLoad(packIds, isNeeded) {
+        for (const key of leftOut.keys()) {
+            // A pack to load afresh may have new audio under an old name
+            if (packIds.some(id => key.startsWith(id + ':') && !loadedPacks.has(id))) leftOut.delete(key);
+        }
+        return {
+            isSpare: (key) => !packIds.some(id => key.startsWith(id + ':')),
+            isNeeded,
+            // A small file can decode to gigabytes, so the work has a limit
+            // too, and cues with the same audio share one buffer.
+            decodedBytes: 0,
+            byContent: new Map(), // size + checksum → AudioBuffer, or only its size if left out
+        };
+    }
+
+    const bufferBytes = (buffer) => buffer.length * buffer.numberOfChannels * 4;
+
+    /**
+     * Make room for a cue: first out are packs not in use, then, for a cue the
+     * event needs, cues it does not. Drops nothing if that would not be enough.
+     * @param {Object} load - From startLoad
+     * @param {string} key - "packId:cueId"
+     * @param {{length: number, numberOfChannels: number}} buffer - The cue's audio, or just its size
+     * @returns {boolean} true if it fits now
+     */
+    function makeRoom(load, key, buffer) {
+        const fits = (keys) => {
+            let bytes = 0;
+            for (const b of new Set(keys.map(k => bufferCache.get(k)).concat(buffer))) bytes += bufferBytes(b);
+            return bytes <= RPM_MAX_DECODED_BYTES;
+        };
+        const all = [...bufferCache.keys()];
+        if (fits(all)) return true;
+
+        const spare = all.filter(load.isSpare);
+        const unneeded = load.isNeeded(key) ? all.filter(k => !load.isSpare(k) && !load.isNeeded(k)) : [];
+        const goFirst = spare.concat(unneeded);
+        const going = new Set(goFirst);
+        const kept = all.filter(k => !going.has(k));
+        if (!fits(kept)) return false;
+
+        // Drop as few as it takes
+        let low = 1, high = goFirst.length;
+        while (low < high) {
+            const mid = (low + high) >> 1;
+            if (fits(goFirst.slice(mid).concat(kept))) high = mid; else low = mid + 1;
+        }
+        goFirst.slice(0, low).forEach((k, i) => {
+            if (i >= spare.length) leftOut.set(k, sizeOf(bufferCache.get(k)));
+            bufferCache.delete(k);
+            for (const id of loadedPacks.keys()) if (k.startsWith(id + ':')) loadedPacks.delete(id);
+        });
+        return true;
+    }
+
+    const sizeOf = ({ length, numberOfChannels }) => ({ length, numberOfChannels });
+
+    /** Load one pack, again if a stored copy is replaced or deleted meanwhile. */
+    async function loadPack(load, packId, neededOnly) {
+        for (;;) {
+            const started = generation;
+            const report = await loadPackOnce(load, packId, neededOnly, () => generation !== started);
+            if (report) return report;
+        }
+    }
+
+    /** @returns {Promise<Object|null>} The load report, or null once isStale() */
+    async function loadPackOnce(load, packId, neededOnly, isStale) {
+        const prefix = packId + ':';
         if (loadedPacks.has(packId)) {
-            return Object.assign({ cached: true }, loadedPacks.get(packId));
+            const retry = neededOnly && [...leftOut.keys()].some(k => k.startsWith(prefix) && load.isNeeded(k));
+            if (!retry) return Object.assign({ cached: true }, loadedPacks.get(packId));
+            loadedPacks.delete(packId);
         }
 
         const database = await ensureDB();
@@ -724,53 +849,65 @@ function createResourcePackManager() {
             return { packId, ok: false, reason: 'no-audio-context' };
         }
         const cueIds = Object.keys(manifest.cues);
-        let decoded = 0, failed = 0, missing = 0;
-
-        // A small file can decode to gigabytes, so what is held in memory has a
-        // limit of its own, and cues with the same audio share one buffer.
-        const byContent = new Map(); // size + checksum → AudioBuffer
-        const held = new Set();
-        let heldBytes = 0;
-        const hold = (buffer) => {
-            if (held.has(buffer)) return;
-            held.add(buffer);
-            heldBytes += buffer.length * buffer.numberOfChannels * 4;
-        };
-        const full = () => heldBytes > RPM_MAX_DECODED_BYTES;
+        let decoded = 0, failed = 0, missing = 0, noRoom = 0;
 
         for (const cueId of cueIds) {
-            const key = packId + ':' + cueId;
-            if (full()) break;
-            if (bufferCache.has(key)) { hold(bufferCache.get(key)); decoded++; continue; }
+            const key = prefix + cueId;
+            if (neededOnly && !load.isNeeded(key)) continue;
+            if (bufferCache.has(key)) { decoded++; continue; }
+
+            // Known not to fit, or too much decoded already to try another
+            const size = leftOut.get(key);
+            if (size ? !makeRoom(load, key, size) : load.decodedBytes > 2 * RPM_MAX_DECODED_BYTES) {
+                leftOut.set(key, size || null);
+                noRoom++;
+                continue;
+            }
 
             const arrayBuffer = await idbGet(database, RPM_STORE_AUDIO, key);
             if (!arrayBuffer) { missing++; continue; }
 
             const content = arrayBuffer.byteLength + ':' + calculateCrc32(new Uint8Array(arrayBuffer));
-            try {
-                const audioBuffer = byContent.get(content) ||
-                    await ctx.decodeAudioData(arrayBuffer.slice(0));
-                byContent.set(content, audioBuffer);
-                hold(audioBuffer);
-                if (full()) break; // this one tipped it over: not kept
-                bufferCache.set(key, audioBuffer);
-                decoded++;
-            } catch (e) {
-                console.warn(`Failed to decode audio: ${key}`, e);
-                failed++;
+            let audioBuffer = load.byContent.get(content);
+            if (!audioBuffer) {
+                try {
+                    audioBuffer = await ctx.decodeAudioData(arrayBuffer.slice(0));
+                } catch (e) {
+                    console.warn(`Failed to decode audio: ${key}`, e);
+                    failed++;
+                    continue;
+                }
+                load.decodedBytes += bufferBytes(audioBuffer);
             }
+            if (isStale()) return null;
+            if (makeRoom(load, key, audioBuffer)) {
+                bufferCache.set(key, audioBuffer);
+                leftOut.delete(key);
+                decoded++;
+            } else {
+                audioBuffer = sizeOf(audioBuffer); // lets go of the sound itself
+                leftOut.set(key, audioBuffer);
+                noRoom++;
+            }
+            load.byContent.set(content, audioBuffer);
         }
 
+        if (isStale()) return null;
         const ok = decoded === cueIds.length;
         const report = {
             packId,
             ok,
-            reason: ok ? undefined : (full() ? 'too-much-audio' : 'cue-load-failures'),
+            reason: ok ? undefined : (noRoom ? 'too-much-audio' : 'cue-load-failures'),
             cueCount: cueIds.length,
             decoded, failed, missing,
         };
-        loadedPacks.set(packId, report);
+        if (!neededOnly) loadedPacks.set(packId, report);
         return report;
+    }
+
+    /** True if a cue is installed but was left out of memory for its size. */
+    function isCueTooLong(packId, cueId) {
+        return leftOut.has(packId + ':' + cueId);
     }
 
     // ─── Playback ────────────────────────────────────────────────
@@ -1437,6 +1574,8 @@ function createResourcePackManager() {
         listPacks,
         hasPack,
         ensurePackLoaded,
+        loadEventPacks,
+        isCueTooLong,
         getResolver,
         hasCue,
         getBuffer,
