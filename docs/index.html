@@ -960,7 +960,8 @@
         .practice-preflight-line .pf-warn { color:var(--accent-gold); }
 
         /* ─── QR Display overlay ─── */
-        #qr-display-canvas { max-width:280px; max-height:280px; }
+        /* Sized in script to whole device pixels per module; keep them sharp */
+        #qr-display-canvas { flex-shrink:0; image-rendering:pixelated; }
 
         /* ─── Screen transition animations ─── */
         @keyframes screen-slide-in {
@@ -1617,8 +1618,8 @@
         <h2 id="qr-display-title">Share Event</h2>
         <button id="btn-qr-display-close" class="qr-close-btn" aria-label="Close QR display">&times;</button>
     </div>
-    <div style="flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:16px; padding:16px;">
-        <canvas id="qr-display-canvas" style="border-radius:8px;"></canvas>
+    <div style="flex:1; min-height:0; overflow-y:auto; display:flex; flex-direction:column; align-items:center; justify-content:center; justify-content:safe center; gap:16px; padding:16px;">
+        <canvas id="qr-display-canvas"></canvas>
         <div id="qr-display-warning" style="font-size:16px; color:var(--accent-gold); text-align:center; display:none;"></div>
         <p style="font-size:16px; color:var(--text-dim); text-align:center;">Scan this QR code with another phone to share this event.</p>
         <div class="btn-row" style="max-width:320px; width:100%;">
@@ -6227,7 +6228,9 @@ function renderEditorReview() {
         const encoded = encodeEvent(evt);
         const fullUrl = shareBaseUrl() + '#' + encoded;
         if (fullUrl.length > 2000) {
-            $('share-feedback').textContent = 'Long URL — "Copy Event Code" recommended over link sharing.';
+            $('share-feedback').textContent = fullUrl.length > MAX_QR_BYTES
+                ? 'This link is too long for a reliable QR code. Use Copy Link.'
+                : 'Long URL — "Copy Event Code" recommended over link sharing.';
             $('share-feedback').style.color = 'var(--accent-gold)';
             $('share-feedback').style.opacity = '1';
             return;
@@ -7194,6 +7197,38 @@ $('draft-list').addEventListener('click', (e) => {
 });
 
 // QR Display Overlay
+
+// Bytes a QR code holds at error level M, versions 1 to 40
+const QR_M_BYTES = [14, 26, 42, 62, 84, 106, 122, 152, 180, 213, 251, 287, 331, 362, 412,
+    450, 504, 560, 624, 666, 711, 779, 857, 911, 997, 1059, 1125, 1190, 1264, 1370,
+    1452, 1538, 1628, 1722, 1809, 1911, 1989, 2099, 2213, 2331];
+const MAX_QR_BYTES = QR_M_BYTES[QR_M_BYTES.length - 1];
+
+/**
+ * Draw the share code with a whole number of device pixels per module; a
+ * stretched bitmap has lengths that do not scan.
+ * @returns {boolean} false if the text is too long for a QR code
+ */
+function drawShareQR(canvas, text) {
+    const bytes = new TextEncoder().encode(text).length;
+    if (bytes > MAX_QR_BYTES) return false;
+    const modules = 21 + 4 * QR_M_BYTES.findIndex(max => bytes <= max);
+    const dpr = window.devicePixelRatio || 1;
+    let cell = Math.max(1, Math.floor(280 * dpr / modules));
+    // One screen pixel per module is too small to film; use two if they fit
+    if (cell * modules / dpr < 260 && (cell + 1) * modules / dpr <= window.innerWidth - 32) cell++;
+    QrCreator.render({
+        text,
+        radius: 0.4,
+        ecLevel: 'M',
+        fill: '#e0e0e0',
+        background: '#1a1a2e',
+        size: cell * modules,
+    }, canvas);
+    canvas.style.width = canvas.style.height = (cell * modules / dpr) + 'px';
+    return true;
+}
+
 async function showQRDisplay() {
     if (!validateSharePassword()) return;
     const overlay = $('qr-display-overlay');
@@ -7215,21 +7250,13 @@ async function showQRDisplay() {
         const encoded = await getShareEncoded();
         const fullUrl = shareBaseUrl() + '#' + encoded;
 
-        if (fullUrl.length > 2953) {
+        if (drawShareQR(canvas, fullUrl)) {
+            warning.style.display = 'none';
+            canvas.style.display = '';
+        } else {
             warning.textContent = 'Event too large for QR code — use Copy Link or Share instead.';
             warning.style.display = '';
             canvas.style.display = 'none';
-        } else {
-            warning.style.display = 'none';
-            canvas.style.display = '';
-            QrCreator.render({
-                text: fullUrl,
-                radius: 0.4,
-                ecLevel: 'M',
-                fill: '#e0e0e0',
-                background: '#1a1a2e',
-                size: 260,
-            }, canvas);
         }
     } catch (e) {
         warning.textContent = 'Could not generate QR code.';
