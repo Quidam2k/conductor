@@ -175,6 +175,7 @@ async function deployNext(page) {
 
 test('an icon that will not load does not hold a new build back', async ({ browser }) => {
     const { context, page } = await installed(browser);
+    await page.reload(); // a first visit never reloads itself; a page the SW already served does
     gone.add('/apple-touch-icon.png');
     gone.add('/GUIDE.html');
     await deployNext(page);
