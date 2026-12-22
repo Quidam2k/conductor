@@ -927,8 +927,9 @@ function createResourcePackManager() {
             slug = slug.substring(0, 30);
         }
 
-        // Default if empty
-        if (!slug) slug = 'cue';
+        // Nothing left (text in a non-Latin script): a random name, so two
+        // different lines do not share one
+        if (!slug) slug = 'cue-' + Math.random().toString(36).slice(2, 6);
 
         // Deduplicate against existing cues in the synthetic pack
         const packId = getSyntheticPackId();
@@ -954,12 +955,16 @@ function createResourcePackManager() {
     /**
      * Save a recorded cue into the synthetic pack.
      * WAV-encodes the AudioBuffer, stores it in IDB, updates/creates the "My Voice" manifest.
-     * @param {string} cueId
+     * @param {string} cueId - Suggested id
      * @param {AudioBuffer} audioBuffer
-     * @returns {Promise<Object>} The updated manifest.
+     * @param {{overwrite?: boolean}} [options] - overwrite replaces a recording
+     *        this caller already owns. Otherwise a taken id (and the prep lead's)
+     *        gets -2, -3, ... so no recording is ever replaced by a new one.
+     * @returns {Promise<{manifest: Object, cueId: string}>} cueId is the id the
+     *          recording was stored under.
      * @throws {Error} If encoding fails or no encodeAudioBufferToWav available.
      */
-    async function saveSyntheticCue(cueId, audioBuffer) {
+    async function saveSyntheticCue(cueId, audioBuffer, { overwrite = false } = {}) {
         if (typeof encodeAudioBufferToWav === 'undefined') {
             throw new Error('saveSyntheticCue: encodeAudioBufferToWav not available (audioBake.js must load first)');
         }
@@ -970,44 +975,59 @@ function createResourcePackManager() {
         // WAV-encode the AudioBuffer
         const wavBytes = encodeAudioBufferToWav(audioBuffer);
 
-        // Get or create manifest
-        let manifest = await idbGet(database, RPM_STORE_MANIFESTS, packId);
-        if (!manifest) {
-            manifest = {
-                id: packId,
-                name: 'My Voice',
-                version: '1.0.0',
-                cues: {},
-            };
-        }
-
-        // Update cues map and bump patch version
-        const filePath = 'voices/' + cueId + '.wav';
-        manifest.cues[cueId] = filePath;
-
-        // Bump patch version
-        const versionParts = (manifest.version || '1.0.0').split('.');
-        const patch = parseInt(versionParts[2] || 0) + 1;
-        manifest.version = versionParts[0] + '.' + versionParts[1] + '.' + patch;
-
-        // Write to IDB in one transaction
+        // Read, decide the id and write in one transaction, so overlapping
+        // saves (or a second tab) cannot lose each other's cue
         const tx = database.transaction(
             [RPM_STORE_MANIFESTS, RPM_STORE_AUDIO],
             'readwrite'
         );
         const committed = idbCommitted(tx);
+        const manifests = tx.objectStore(RPM_STORE_MANIFESTS);
 
-        tx.objectStore(RPM_STORE_MANIFESTS).put(manifest);
-        tx.objectStore(RPM_STORE_AUDIO).put(wavBytes, packId + ':' + cueId);
+        let manifest;
+        let finalId = cueId;
+        const read = manifests.get(packId);
+        read.onsuccess = () => {
+            manifest = read.result || {
+                id: packId,
+                name: 'My Voice',
+                version: '1.0.0',
+                cues: {},
+            };
+            // "in" also skips names every object has, like "constructor"
+            if (!overwrite) {
+                for (let n = 2; finalId in manifest.cues || finalId === 'prep-lead'; n++) {
+                    finalId = cueId + '-' + n;
+                }
+            }
+            manifest.cues[finalId] = 'voices/' + finalId + '.wav';
+
+            // Bump patch version
+            const versionParts = (manifest.version || '1.0.0').split('.');
+            const patch = parseInt(versionParts[2] || 0) + 1;
+            manifest.version = versionParts[0] + '.' + versionParts[1] + '.' + patch;
+
+            manifests.put(manifest);
+            tx.objectStore(RPM_STORE_AUDIO).put(wavBytes, packId + ':' + finalId);
+        };
         await committed;
 
         // Update cache
         _lastSyntheticManifest = JSON.parse(JSON.stringify(manifest));  // Deep copy
         loadedPacks.delete(packId);  // Invalidate cache so re-records refresh
-        const key = packId + ':' + cueId;
-        bufferCache.delete(key);
+        bufferCache.delete(packId + ':' + finalId);
 
-        return manifest;
+        return { manifest, cueId: finalId };
+    }
+
+    /**
+     * How many recordings My Voice holds, as stored on this phone.
+     * @returns {Promise<number>}
+     */
+    async function getSyntheticCueCount() {
+        const database = await ensureDB();
+        const manifest = await idbGet(database, RPM_STORE_MANIFESTS, getSyntheticPackId());
+        return Object.keys((manifest && manifest.cues) || {}).length;
     }
 
     /**
@@ -1021,23 +1041,24 @@ function createResourcePackManager() {
         const packId = getSyntheticPackId();
         const database = await ensureDB();
 
-        // Get manifest
-        let manifest = await idbGet(database, RPM_STORE_MANIFESTS, packId);
-        if (!manifest) return;
-
-        // Remove cue
-        delete manifest.cues[cueId];
-
-        // Update IDB
         const tx = database.transaction(
             [RPM_STORE_MANIFESTS, RPM_STORE_AUDIO],
             'readwrite'
         );
         const committed = idbCommitted(tx);
+        const manifests = tx.objectStore(RPM_STORE_MANIFESTS);
 
-        tx.objectStore(RPM_STORE_MANIFESTS).put(manifest);
-        tx.objectStore(RPM_STORE_AUDIO).delete(packId + ':' + cueId);
+        let manifest;
+        const read = manifests.get(packId);
+        read.onsuccess = () => {
+            manifest = read.result;
+            if (!manifest) return;
+            delete manifest.cues[cueId];
+            manifests.put(manifest);
+            tx.objectStore(RPM_STORE_AUDIO).delete(packId + ':' + cueId);
+        };
         await committed;
+        if (!manifest) return;
 
         // Update cache
         _lastSyntheticManifest = JSON.parse(JSON.stringify(manifest));
@@ -1176,16 +1197,20 @@ function createResourcePackManager() {
         const packId = getSyntheticPackId();
         const database = await ensureDB();
 
-        const manifest = await idbGet(database, RPM_STORE_MANIFESTS, packId);
-        if (!manifest) return null;
-
-        manifest.name = clean;
-
         const tx = database.transaction([RPM_STORE_MANIFESTS], 'readwrite');
         const committed = idbCommitted(tx);
+        const manifests = tx.objectStore(RPM_STORE_MANIFESTS);
 
-        tx.objectStore(RPM_STORE_MANIFESTS).put(manifest);
+        let manifest;
+        const read = manifests.get(packId);
+        read.onsuccess = () => {
+            manifest = read.result;
+            if (!manifest) return;
+            manifest.name = clean;
+            manifests.put(manifest);
+        };
         await committed;
+        if (!manifest) return null;
 
         _lastSyntheticManifest = JSON.parse(JSON.stringify(manifest));
         loadedPacks.delete(packId);  // force a reload so cached manifest copies refresh
@@ -1363,6 +1388,7 @@ function createResourcePackManager() {
 
         // Synthetic pack API
         getSyntheticPackId,
+        getSyntheticCueCount,
         generateCueId,
         saveSyntheticCue,
         deleteSyntheticCue,

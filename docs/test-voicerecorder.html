@@ -194,7 +194,8 @@
             log('<h2>8. Save Synthetic Cue</h2>');
 
             const testAudioBuf = await makeSineAudioBuffer(440, 50, 24000);
-            const savedManifest = await rpm.saveSyntheticCue('test-cue-1', testAudioBuf);
+            const { manifest: savedManifest, cueId: savedId } = await rpm.saveSyntheticCue('test-cue-1', testAudioBuf);
+            assert('A free id is kept as asked', savedId === 'test-cue-1');
 
             assert('Saved manifest has correct pack ID', savedManifest.id === packId);
             assert('Saved manifest has "test-cue-1"', 'test-cue-1' in savedManifest.cues);
@@ -207,7 +208,8 @@
             log('<h2>9. Re-record Overwrites</h2>');
 
             const newAudioBuf = await makeSineAudioBuffer(880, 50, 24000);
-            const rerecordManifest = await rpm.saveSyntheticCue('test-cue-1', newAudioBuf);
+            const { manifest: rerecordManifest } =
+                await rpm.saveSyntheticCue('test-cue-1', newAudioBuf, { overwrite: true });
 
             assert('Re-record updates manifest', 'test-cue-1' in rerecordManifest.cues);
             assert('Version bumped', rerecordManifest.version !== savedManifest.version);

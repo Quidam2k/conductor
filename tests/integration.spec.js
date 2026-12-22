@@ -1073,7 +1073,7 @@ test('preview: QR overlay encodes valid v1_ URL within QR limits', async ({ page
         const encoded = encodeEvent(state.event);
         return (location.origin + location.pathname + '#' + encoded).length;
     });
-    expect(urlLength).toBeLessThanOrEqual(2953);
+    expect(urlLength).toBeLessThanOrEqual(2331);
 
     await page.click('#btn-qr-display-close');
 });

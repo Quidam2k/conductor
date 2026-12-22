@@ -53,7 +53,7 @@ Folder names are conventions, not requirements — the manifest maps cue IDs to 
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `id` | string | Unique pack identifier. Kebab-case, no spaces. Referenced by event actions. |
+| `id` | string | Unique pack identifier. Kebab-case, no spaces. Referenced by event actions. At most 100 characters, with no colon, no control characters and no leading `__`. |
 | `name` | string | Human-readable display name. |
 | `cues` | object | Map of cue ID → file path within the zip. |
 
@@ -62,7 +62,7 @@ Folder names are conventions, not requirements — the manifest maps cue IDs to 
 | Field | Type | Description |
 |-------|------|-------------|
 | `version` | string | Semver version string. Defaults to `"1.0.0"`. |
-| `description` | string | What this pack contains. Shown in pack manager. |
+| `description` | string | What this pack contains. Kept with the pack; the app does not show it yet. |
 | `url` | string | Where to download this pack. Shown on event preview. |
 | `events` | array | Bundled event scripts. See "Event Bundling" below. |
 
@@ -209,7 +209,7 @@ The pack manager displays uncovered actions after import:
 ```
 Imported "My Flash Mob" (14 cues, 2 events)
 
-⚠ 2 actions will fall back to TTS:
+⚠ 2 actions will be spoken by the phone instead:
   • "Custom phrase" (reveal @ 1:30)
   • "Another phrase" (wave-a @ 0:45)
 ```
@@ -239,6 +239,17 @@ minimal.zip
 Any action with `"cue": "freeze", "pack": "minimal"` plays this recording at its downbeat (and from a locked phone). Everything else is read by the built-in robot voice.
 
 ## File Size Guidelines
+
+The app refuses a pack that is over any of these:
+
+| Limit | Maximum |
+|-------|---------|
+| Everything in the pack, unzipped | 100 MB |
+| One audio file | 50 MB |
+| Cues | 5,000 |
+| Bundled events | 500 |
+
+Beyond that:
 
 - Spoken cues compress well: at 32 kbps mono MP3 (what the app exports) a few seconds of speech is ~10–20 KB
 - The demo packs (one event, 10–20 cues each) are 90–350 KB
