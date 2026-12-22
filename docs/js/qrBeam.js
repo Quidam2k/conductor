@@ -29,7 +29,7 @@
  * (https://github.com/qifi-dev/qrs, MIT License) — robust soliton degree
  * distribution + peeling (belief propagation) decoder.
  *
- * Requires: pako.min.js (gzip/ungzip)
+ * Requires: pako.min.js, boundedGunzip.js
  */
 
 const BEAM_FRAME_PREFIX = 'CB1:';
@@ -39,6 +39,12 @@ const BEAM_DEFAULT_BLOCK_SIZE = 900;
 
 const BEAM_PAYLOAD_TYPES = { pack: 0, event: 1, any: 2 };
 const BEAM_PAYLOAD_TYPE_NAMES = ['pack', 'event', 'any'];
+
+// What a receiver accepts, by payload type: the size on the wire and the size
+// after unpacking. The sender refuses pack zips over 1 MB, so 2 MB is roomy.
+const BEAM_MAX_RECEIVE_BYTES = [2 * 1024 * 1024, 5 * 1024 * 1024, 5 * 1024 * 1024];
+// A 1 MB pack in the smallest frames the app sends is about 2,100 blocks.
+const BEAM_MAX_BLOCKS = 8192;
 
 /**
  * Quick check whether a scanned string is a beam frame.
@@ -296,11 +302,11 @@ function createBeamDecoder() {
 
     /** Reduce a coded frame by all currently-known blocks, then absorb it. */
     function absorb(indices, body) {
-        const unknown = [];
+        const unknown = [];  // beamFrameIndices never repeats an index
         for (let i = 0; i < indices.length; i++) {
             const idx = indices[i];
             if (known[idx]) beamXorInto(body, known[idx]);
-            else if (unknown.indexOf(idx) === -1) unknown.push(idx);
+            else unknown.push(idx);
         }
         if (unknown.length === 0) { redundantCount++; return; }
         if (unknown.length === 1) { solve(unknown[0], body); return; }
@@ -343,9 +349,9 @@ function createBeamDecoder() {
         // integrity check) or as a raw-CRC mismatch — same terminal state.
         let inflated;
         try {
-            inflated = pako.ungzip(data);
+            inflated = boundedGunzip(data, BEAM_MAX_RECEIVE_BYTES[params.type]);
         } catch (e) {
-            failed = { reason: 'crc-mismatch' };
+            failed = { reason: e.tooLarge ? 'too-large' : 'crc-mismatch' };
             return result('error', failed);
         }
         if (beamCrc32(inflated) !== params.crc) {
@@ -389,6 +395,11 @@ function createBeamDecoder() {
                     frame.length !== BEAM_HEADER_SIZE + blockSize ||
                     k !== Math.max(1, Math.ceil(length / blockSize))) {
                     return result('rejected', { reason: 'bad-header' });
+                }
+                // Checked before anything is allocated, and without latching:
+                // a transfer that fits can still start.
+                if (length > BEAM_MAX_RECEIVE_BYTES[type] || k > BEAM_MAX_BLOCKS) {
+                    return result('rejected', { reason: 'too-large' });
                 }
                 params = { version: version, type: type, k: k, blockSize: blockSize, length: length, crc: crc };
                 cdf = beamRobustSolitonCdf(k);
