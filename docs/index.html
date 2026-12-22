@@ -455,6 +455,11 @@
         }
 
         html[data-fs="xl"] .now-next, html[data-fs="xxl"] .now-next { height: 2.6em; }
+        /* One line of title, so it does not push Stop off a small phone */
+        html[data-fs="xl"] :is(#screen-practice, #screen-live) .header h1,
+        html[data-fs="xxl"] :is(#screen-practice, #screen-live) .header h1 {
+            min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+        }
 
         .controls {
             flex: 0 1 auto;

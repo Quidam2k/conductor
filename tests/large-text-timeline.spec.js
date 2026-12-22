@@ -55,6 +55,8 @@ for (const viewport of SIZES) {
                 const canvas = await page.locator(`#canvas-${screen}`).boundingBox();
                 expect(canvas.height).toBeGreaterThanOrEqual(100);
                 const stop = page.locator(`#btn-${screen}-stop`);
+                // Without the browser-tab padding it needs no scrolling on either size
+                if (!iosTab && screen === 'practice') await expect(stop).toBeInViewport({ ratio: 0.9 });
                 await stop.scrollIntoViewIfNeeded();
                 await expect(stop).toBeInViewport({ ratio: 0.9 });
                 await stop.click({ trial: true });
