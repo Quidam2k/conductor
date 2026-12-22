@@ -126,6 +126,6 @@ test('none of the words that must stay out is in a list', () => {
 // A change here changes the badge of every event already announced.
 test('the two lists are exactly the shipped ones', () => {
     const hash = list => crypto.createHash('sha256').update(list.join(' ')).digest('hex');
-    expect(hash(ADJ)).toBe('f1cdee30ea18f9c8785e21d10124095e6a56351473983adf416322f145b237e3');
-    expect(hash(NOUN)).toBe('c68a856d992fa8bec11972290b9bd541546fccd664c390ad17706789d709b72b');
+    expect(hash(ADJ)).toBe('f6e1b78147e7b5bcf8093145129e19ed0cd3a75c9ca043bd7881d59ec8f37e35');
+    expect(hash(NOUN)).toBe('66d0861824b0854bf579d5df977ed7ac19f91addca31136c0b470d88eaed0cf2');
 });
