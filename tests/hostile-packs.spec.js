@@ -583,10 +583,12 @@ test('odd but harmless packs import with the odd parts tidied', async ({ page })
     expect([r.validation.covered, r.validation.total]).toEqual([1, 2]);
 
     // The Packs screen can still list it, and it survives an export and re-import.
+    // Deleted in between: a copy with sounds missing never replaces an installed one.
     await page.evaluate(() => transitionTo('packs'));
     await expect(page.locator('#pack-list .pack-card')).toHaveCount(1);
     const again = await page.evaluate(async () => {
         const zip = await packManager.exportPackZip('odd');
+        await packManager.deletePack('odd');
         return Object.keys((await packManager.importPack(zip)).cues).length;
     });
     expect(again).toBe(7);

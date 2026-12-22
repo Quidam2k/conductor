@@ -384,14 +384,15 @@ test('a key file never removes a key, shortens it or stops it signing', async ()
     await keys.seal(key, text({ repeatUntil: '2031-03-01T00:00:00.000Z' }), id);
     const before = (await keys.get(key)).expiresAt;
     expect(before).toBe(Date.parse('2031-03-01T00:00:00.000Z') + 7 * DAY);
-    expect(await read([claim(500, 1)])).toMatchObject({ expiresAt: before, scripts: [{ id: 'other234' }, { id: 'abcd2345', revision: 500 }] });
+    // 5000: above any number the seal can have skipped to after the read above
+    expect(await read([claim(5000, 1)])).toMatchObject({ expiresAt: before, scripts: [{ id: 'other234' }, { id: 'abcd2345', revision: 5000 }] });
     // Signing something else does not let the false end through either.
     await keys.seal(key, text());
     expect((await keys.get(key)).expiresAt).toBe(before);
 
     // Numbers beyond the limit are not taken over; at the limit, a new script still works.
     await read([claim(1e9, END), claim(1000001, END)]);
-    expectSkipped((await keys.seal(key, text({ title: 'z' }), id)).revision, 500);
+    expectSkipped((await keys.seal(key, text({ title: 'z' }), id)).revision, 5000);
     await read([claim(1000000, END)]);
     await expect(keys.seal(key, text({ title: 'z2' }), id)).rejects.toMatchObject({ code: 'REVISION_LIMIT' });
     await expect(keys.seal(key, text({ title: 'z2' }), { scriptId: 'fresh234', afterRevision: 1e9 })).rejects.toMatchObject({ code: 'REVISION_LIMIT' });
