@@ -23,7 +23,7 @@ const RPM_STORE_EVENTS = 'events';
 
 const RPM_MAX_PACK_BYTES = 100 * 1024 * 1024; // everything one pack unpacks to
 const RPM_MAX_FILE_BYTES = 50 * 1024 * 1024;  // one audio file
-const RPM_MAX_TEXT_BYTES = 5 * 1024 * 1024;   // manifest.json or one event script
+const RPM_MAX_TEXT_BYTES = 5 * 1024 * 1024;   // manifest.json, or all event scripts together
 const RPM_MAX_DECODED_BYTES = 400 * 1024 * 1024; // one pack in memory, ready to play: about 35 min of mono
 const RPM_MAX_CUES = 5000;
 const RPM_MAX_EVENTS = 500;
@@ -285,12 +285,13 @@ function idbGet(db, store, key) {
  * Get all values from an IDB store.
  * @param {IDBDatabase} db
  * @param {string} store
+ * @param {IDBKeyRange} [range] - Only these keys
  * @returns {Promise<Array>}
  */
-function idbGetAll(db, store) {
+function idbGetAll(db, store, range) {
     return new Promise((resolve, reject) => {
         const tx = db.transaction(store, 'readonly');
-        const req = tx.objectStore(store).getAll();
+        const req = tx.objectStore(store).getAll(range);
         req.onsuccess = () => resolve(req.result);
         req.onerror = () => reject(req.error);
     });
@@ -428,35 +429,36 @@ function createResourcePackManager() {
      * @returns {Promise<{manifest: Object, validation: Object|null, missingCues: string[], badEvents: string[]}>}
      *          validation: event coverage, or null when no events are bundled;
      *          missingCues: cues whose audio file is not in the zip;
-     *          badEvents: bundled events that could not be read
+     *          badEvents: bundled events left out, damaged or past the size limit
      */
     async function importPackWithValidation(arrayBuffer, onProgress) {
         const progress = onProgress || (() => {});
 
-        // 1. Parse zip. The declared sizes are only an early reject; the real
-        //    check is the running total in extract() below.
+        // 1. Parse zip
         progress('Parsing zip...');
         const entries = parseZipCentralDirectory(arrayBuffer);
-        const checkTotal = (bytes) => {
-            if (bytes > RPM_MAX_PACK_BYTES) {
-                throw new Error('Invalid pack: too large (' + Math.round(bytes / 1024 / 1024) +
-                    ' MB, max ' + RPM_MAX_PACK_BYTES / 1024 / 1024 + ' MB)');
-            }
-        };
-        checkTotal(entries.reduce((sum, e) => sum + e.uncompressedSize, 0));
 
         // 2. Manifest
         const manifest = await readManifest(arrayBuffer, entries);
         await ensureDB(); // Validate DB access before extracting
 
-        // Every cue counts, even when many name one file: each stores a copy.
-        // Counted before extracting, so files that fail cannot be retried free.
-        let total = 0;
-        const count = (entry) => checkTotal(total += entry.uncompressedSize);
-
         const entryMap = new Map(); // zip filename → entry
         for (const entry of entries) {
             entryMap.set(entry.name, entry);
+        }
+
+        // Only files a cue or event names are unpacked, so only they count.
+        // Each naming counts, even when many share one file: every cue stores
+        // a copy. The packed size counts too, because entries can overlap in
+        // the zip and unpack megabytes of padding to almost nothing.
+        const used = Object.values(manifest.cues).concat((manifest.events || []).map(ref => ref.file))
+            .map(file => entryMap.get(file)).filter(Boolean);
+        for (const size of ['uncompressedSize', 'compressedSize']) {
+            const total = used.reduce((sum, entry) => sum + entry[size], 0);
+            if (total > RPM_MAX_PACK_BYTES) {
+                throw new Error('Invalid pack: too large (' + Math.round(total / 1024 / 1024) +
+                    ' MB, max ' + RPM_MAX_PACK_BYTES / 1024 / 1024 + ' MB)');
+            }
         }
 
         // 3. Extract everything first (IDB transactions auto-commit on idle,
@@ -467,6 +469,14 @@ function createResourcePackManager() {
         const missingCues = [];
         const extracted = new Map(); // zip entry → ArrayBuffer, so a shared file is unpacked once
 
+        // Unpacking blocks the page, so let it draw and answer taps now and then
+        let lastPause = performance.now();
+        const breathe = async () => {
+            if (performance.now() - lastPause < 50) return;
+            await new Promise(resolve => setTimeout(resolve, 0));
+            lastPause = performance.now();
+        };
+
         for (const cueId of cueIds) {
             const filePath = manifest.cues[cueId];
             const entry = entryMap.get(filePath);
@@ -476,8 +486,8 @@ function createResourcePackManager() {
                 continue;
             }
 
-            count(entry);
             if (!extracted.has(entry)) {
+                await breathe();
                 const data = await extractZipFile(arrayBuffer, entry);
                 // A stored entry is a view into the zip: copy it out
                 extracted.set(entry, data.length === data.buffer.byteLength
@@ -491,14 +501,16 @@ function createResourcePackManager() {
 
         const events = [];
         const badEvents = [];
+        let eventText = 0; // parsed events take many times their size in memory
         for (const ref of manifest.events || []) {
             const entry = entryMap.get(ref.file);
             let event = null;
-            if (entry) {
-                count(entry); // the pack-wide cap still ends the import
+            if (entry && eventText + entry.uncompressedSize <= RPM_MAX_TEXT_BYTES) {
+                eventText += entry.uncompressedSize;
+                await breathe();
                 try {
                     event = JSON.parse(new TextDecoder().decode(
-                        await extractZipFile(arrayBuffer, entry, RPM_MAX_TEXT_BYTES)));
+                        await extractZipFile(arrayBuffer, entry)));
                 } catch (e) { /* one bad event does not spoil the pack */ }
             }
             if (!event || typeof event !== 'object') {
@@ -819,7 +831,7 @@ function createResourcePackManager() {
      */
     async function getPackEvents(packId) {
         const database = await ensureDB();
-        const all = await idbGetAll(database, RPM_STORE_EVENTS);
+        const all = await idbGetAll(database, RPM_STORE_EVENTS, packKeyRange(packId));
         return all
             .filter(e => e.packId === packId)
             .map(e => ({ name: e.name, file: e.file, event: e.event }));
@@ -1126,8 +1138,8 @@ function createResourcePackManager() {
 
         // Add bundled event files (stored parsed at import; re-serialize)
         if (exportManifest.events && exportManifest.events.length > 0) {
-            const allEvents = await idbGetAll(database, RPM_STORE_EVENTS);
-            for (const rec of allEvents) {
+            const packEvents = await idbGetAll(database, RPM_STORE_EVENTS, packKeyRange(packId));
+            for (const rec of packEvents) {
                 if (rec.packId === packId && rec.file && rec.event) {
                     files.push({
                         name: rec.file,
