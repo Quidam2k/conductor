@@ -360,27 +360,30 @@ const MAX_QR_BYTES = QR_M_BYTES[QR_M_BYTES.length - 1];
 
 /**
  * Draw the share code with a whole number of device pixels per module; a
- * stretched bitmap has lengths that do not scan.
+ * stretched bitmap has lengths that do not scan. Black on white with a white
+ * margin: not every scanner looks for light codes on dark, or without one.
  * @returns {boolean} false if the text is too long for a QR code
  */
 function drawShareQR(canvas, text) {
     const bytes = new TextEncoder().encode(text).length;
     if (bytes > MAX_QR_BYTES) return false;
-    const modules = 21 + 4 * QR_M_BYTES.findIndex(max => bytes <= max);
+    const quiet = 4; // the margin, in modules on each side
+    const modules = 21 + 4 * QR_M_BYTES.findIndex(max => bytes <= max) + 2 * quiet;
     const dpr = window.devicePixelRatio || 1;
     // The text size setting zooms the page: the padding beside the code grows
     // with it, and so would the code's own CSS size
     const zoom = parseFloat(getComputedStyle(document.documentElement).zoom) || 1;
     const room = window.innerWidth - 32 * zoom;
-    let cell = Math.max(1, Math.floor(Math.min(280, room) * dpr / modules));
+    let cell = Math.max(1, Math.floor(Math.min(300, room) * dpr / modules));
     // One screen pixel per module is too small to film; use two if they fit
     if (cell * modules / dpr < 260 && (cell + 1) * modules / dpr <= room) cell++;
     QrCreator.render({
         text,
-        radius: 0.4,
+        radius: 0,
+        quiet,
         ecLevel: 'M',
-        fill: '#e0e0e0',
-        background: '#1a1a2e',
+        fill: '#000000',
+        background: '#ffffff',
         size: cell * modules,
     }, canvas);
     canvas.style.width = canvas.style.height = (cell * modules / dpr / zoom) + 'px';

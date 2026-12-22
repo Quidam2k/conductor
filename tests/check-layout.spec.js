@@ -51,6 +51,26 @@ for (const [name, reach] of Object.entries(STATES)) {
     });
 }
 
+test('a screen change focuses the heading without a box round it; the keyboard still shows where it is', async ({ page }) => {
+    await openLink(page, (await sign(await newSigner())).code);
+    const focus = () => page.evaluate(() => {
+        const { outlineStyle } = getComputedStyle(document.activeElement);
+        return { tag: document.activeElement.tagName, outline: outlineStyle !== 'none' };
+    });
+    expect(await focus()).toEqual({ tag: 'H1', outline: false });
+    await page.keyboard.press('Tab');
+    expect((await focus()).outline).toBe(true);
+});
+
+test('the signed time names the year when it is not this one', async ({ page }) => {
+    const year = new Date().getFullYear();
+    const minutes = (y) => Math.floor(new Date(y, new Date().getMonth(), 15, 12).getTime() / 60000);
+    await openLink(page, (await sign(await newSigner(), { t: minutes(year) })).code);
+    await expect(page.locator('#code-status .code-signed')).not.toContainText(String(year));
+    await openLink(page, (await sign(await newSigner(), { t: minutes(year - 2) })).code);
+    await expect(page.locator('#code-status .code-signed')).toContainText(String(year - 2));
+});
+
 test('names and roles: a badge reads as words, questions are named, everything works by keyboard', async ({ page }) => {
     const mine = await newSigner();
     await openLink(page, (await sign(mine)).code);

@@ -1,9 +1,13 @@
 // Every state of the pages about codes, and how to reach it on a fresh phone.
 const { expect } = require('@playwright/test');
-const { soon, sign, unsigned, several, encode, openLink, join, newSigner } = require('./check-helpers');
+const { soon, sign: signAt, unsigned, several, encode, openLink, join, newSigner } = require('./check-helpers');
 
 const LONG = 'Averyveryverylongeventnamewithoutasinglespaceinitthatkeepsgoingforeverandeverok'; // nearly the longest name allowed
 const badgesReady = (page) => expect(page.getByText('Working out the badge...')).toHaveCount(0, { timeout: 20000 });
+
+/** Signed the day before, as a real one would be: `t` counts minutes. */
+const YESTERDAY = Math.floor(Date.now() / 60000) - 26 * 60;
+const sign = (signer, evChange, body) => signAt(signer, { t: YESTERDAY, ...evChange }, body);
 
 /** Every page state worth looking at: how to get there on a fresh phone. */
 const STATES = {
@@ -33,7 +37,7 @@ const STATES = {
     },
     'same-revision-different-text': async (page, mine) => {
         await join(page, (await sign(mine)).code);
-        await openLink(page, (await sign(mine, { t: 32000090 }, soon({ title: 'Changed' }))).code);
+        await openLink(page, (await sign(mine, { t: YESTERDAY + 90 }, soon({ title: 'Changed' }))).code);
     },
     'whole-event': async (page, mine) => openLink(page, await several([
         (await sign(mine, { s: 'north234' }, soon({ title: 'North side' }))).text, (await sign(mine, { s: 'south234' }, soon({ title: LONG }))).text]), 'whole'),

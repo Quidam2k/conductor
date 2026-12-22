@@ -192,8 +192,10 @@ function joinedBadgeBlock(facts) {
 
 /** "Signed Thu, Dec 24, 3:10 PM, version 2": the organizer's clock, not ours. */
 function signedText(signedAt, revision) {
-    return 'signed ' + new Date(signedAt).toLocaleString('en-US',
-        { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) + ', version ' + revision;
+    const at = new Date(signedAt);
+    const year = at.getFullYear() === new Date().getFullYear() ? undefined : 'numeric'; // said when it is another one
+    return 'signed ' + at.toLocaleString('en-US',
+        { weekday: 'short', month: 'short', day: 'numeric', year, hour: 'numeric', minute: '2-digit' }) + ', version ' + revision;
 }
 
 /** codeStatus for anything adoptCode or the picker holds, or null when there
