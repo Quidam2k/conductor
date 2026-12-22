@@ -1,0 +1,231 @@
+const { test, expect } = require('@playwright/test');
+const h = require('./events-helpers');
+
+// ═════════════════════════════════════════════════════════════════════
+// Several scripts in one event: adding, copying, grouping, sharing one or
+// all; and drafts made before scripts were signed.
+// ═════════════════════════════════════════════════════════════════════
+
+test.beforeEach(async ({ page }) => {
+    await h.catchShares(page);
+    await h.goHome(page);
+});
+
+test('another script gets the time, zone and description, and only needs a title', async ({ page }) => {
+    await h.newScript(page, { title: 'Red role', description: 'Meet at the fountain', minutes: 90 });
+    const start = await page.inputValue('#ed-datetime');
+    const zone = await page.inputValue('#ed-timezone');
+    await page.click('#btn-add-script');
+    await h.onScreen(page, 'screen-editor-info');
+    await expect(page.locator('#ed-datetime')).toHaveValue(start);
+    await expect(page.locator('#ed-timezone')).toHaveValue(zone);
+    await expect(page.locator('#ed-description')).toHaveValue('Meet at the fountain');
+    await expect(page.locator('#ed-title')).toHaveValue('');
+    await expect(page.locator('#ed-event-note')).toContainText('Another script for “Red role”.');
+});
+
+test('leaving a new script untouched leaves no empty draft behind', async ({ page }) => {
+    await h.newScript(page, { title: 'Only one', description: 'Copied words' });
+    await page.click('#btn-add-script');
+    await h.onScreen(page, 'screen-editor-info');
+    await page.click('#btn-ed-cancel');
+    await h.onScreen(page, 'screen-input');
+    await expect(page.locator('.draft-card')).toHaveCount(1);
+    expect(await h.draftsHere(page)).toHaveLength(1);
+});
+
+test('the whole event is shared and opens with every script intact and signed', async ({ page, browser }) => {
+    await h.threeScripts(page);
+    await page.locator('#review-choices').getByLabel('The whole event: 3 scripts').check();
+    const code = await h.copyCode(page);
+
+    const other = await browser.newContext(); // a phone that knows nothing
+    const phone = await other.newPage();
+    await h.goHome(phone);
+    const opened = await h.openShared(phone, code);
+    expect(opened).toMatchObject({ kind: 'several', state: 'signed', name: 'Red role' });
+    expect(opened.scripts.map(s => [s.title, s.state, s.steps])).toEqual([
+        ['Red role', 'signed', ['Red one', 'Red two']],
+        ['Blue role', 'signed', ['Blue one', 'Blue two', 'Blue three']],
+        ['Green role', 'signed', ['Green one', 'Green two', 'Green three']],
+    ]);
+    expect(new Set(opened.scripts.map(s => s.scriptId)).size).toBe(3);
+    expect(new Set(opened.scripts.map(s => s.key))).toEqual(new Set([opened.key]));
+    expect(new Set(opened.scripts.map(s => s.start)).size).toBe(1);
+    expect(new Set(opened.scripts.map(s => s.description))).toEqual(new Set(['Meet at the fountain']));
+    await other.close();
+});
+
+test('one role goes out alone, with the event\'s key', async ({ page }) => {
+    await h.threeScripts(page);
+    const mine = await h.openShared(page, await h.copyCode(page));
+    expect(mine).toMatchObject({ kind: 'script', title: 'Green role' });
+    await page.locator('#review-choices').getByLabel('Only Blue role').check();
+    const blue = await h.openShared(page, await h.copyCode(page));
+    expect(blue).toMatchObject({ kind: 'script', state: 'signed', title: 'Blue role', key: mine.key, name: mine.name });
+    expect(blue.scriptId).not.toBe(mine.scriptId);
+});
+
+test('Practice offers the same choices', async ({ page }) => {
+    await h.threeScripts(page);
+    await page.click('#btn-preview-from-editor');
+    await h.onScreen(page, 'screen-preview');
+    await page.click('#btn-start-practice');
+    await h.onScreen(page, 'screen-practice');
+    await page.click('#btn-share-qr-practice');
+    await expect(page.locator('#qr-display-title')).toHaveText('Green role');
+    await page.locator('#share-choices').getByLabel('The whole event: 3 scripts').check();
+    await expect(page.locator('#qr-display-title')).toHaveText('Red role');
+    await page.click('#btn-qr-display-copy-link');
+    await expect.poll(() => page.evaluate(() => window.__clips.length)).toBe(1);
+    const opened = await h.openShared(page, (await page.evaluate(() => window.__clips[0])).split('#')[1]);
+    expect(opened).toMatchObject({ kind: 'several', state: 'signed' });
+    expect(opened.scripts).toHaveLength(3);
+});
+
+test('a phone with one script is offered no choices', async ({ page }) => {
+    await h.newScript(page, { title: 'Alone' });
+    await expect(page.locator('#review-event')).toBeVisible();
+    await expect(page.locator('#review-choices')).toBeHidden();
+});
+
+test('an unfinished script is listed but does not go out with the event', async ({ page }) => {
+    await h.newScript(page, { title: 'Ready' });
+    await page.click('#btn-add-script');
+    await h.finishScript(page, { title: 'Also ready' });
+    await page.evaluate(() => draftManager.saveDraft({ title: 'Half done', actions: [], eventId: state.editor.eventId, signing: 'on' }));
+    await page.click('#btn-ed-back2');
+    await page.click('#btn-ed-next2');
+    const choices = page.locator('#review-choices');
+    await expect(choices.getByLabel('Only Half done (not finished)')).toBeDisabled();
+    await choices.getByLabel('The whole event: 2 of 3 scripts').check();
+    expect((await h.openShared(page, await h.copyCode(page))).scripts.map(s => s.title)).toEqual(['Ready', 'Also ready']);
+});
+
+test('the event can be named until it has a key', async ({ page }) => {
+    await h.newScript(page, { title: 'Red role' });
+    await page.click('#btn-add-script');
+    await h.finishScript(page, { title: 'Blue role' });
+    const name = page.locator('#review-event-name');
+    await expect(name).toHaveValue('Red role');
+    await name.fill('  ');
+    await name.blur();
+    await expect(page.locator('#review-event .ev-name-error')).toHaveText('Please give the event a name.');
+    await name.fill('Plaza Mob');
+    await name.blur();
+    await expect.poll(async () => (await h.draftsHere(page)).map(d => d.eventName)).toEqual(['Plaza Mob', 'Plaza Mob']);
+    expect((await h.openShared(page, await h.copyCode(page))).name).toBe('Plaza Mob');
+    await expect(name).toBeHidden();
+});
+
+test('a copy is a new script in the same event', async ({ page }) => {
+    await h.newScript(page, { title: 'Original' });
+    const first = await h.openShared(page, await h.copyCode(page));
+    await h.goHome(page);
+    await page.click('.draft-copy-btn');
+    await expect(page.locator('.draft-card')).toHaveCount(2);
+    await h.openDraft(page, 'Original (copy)');
+    await h.nextToReview(page);
+    const copy = await h.openShared(page, await h.copyCode(page));
+    expect(copy).toMatchObject({ state: 'signed', key: first.key, revision: 1, title: 'Original (copy)' });
+    expect(copy.scriptId).not.toBe(first.scriptId);
+});
+
+test('the draft list groups by event and leaves other drafts alone', async ({ page }) => {
+    await h.threeScripts(page);
+    await page.evaluate(() => draftManager.saveDraft({ title: 'On its own', actions: [], signing: 'on' }));
+    await h.goHome(page);
+    const group = page.getByRole('region', { name: 'Event: Red role' });
+    await expect(group.locator('.draft-card-title')).toHaveText(['Green role', 'Blue role', 'Red role']);
+    await expect(group).toContainText('3 scripts');
+    await expect(page.locator('#draft-list > .draft-card .draft-card-title')).toHaveText(['On its own']);
+
+    await group.getByRole('button', { name: 'Add a script: Red role' }).click();
+    await h.onScreen(page, 'screen-editor-info');
+    await expect(page.locator('#ed-description')).toHaveValue('Meet at the fountain');
+});
+
+test('choosing unsigned holds for the whole event', async ({ page }) => {
+    await h.newScript(page, { title: 'One' });
+    await h.unsignedBox(page).check();
+    await page.click('#btn-add-script');
+    await h.finishScript(page, { title: 'Two' });
+    await expect(h.unsignedBox(page)).toBeChecked();
+    await page.locator('#review-choices').getByLabel('The whole event: 2 scripts').check();
+    expect((await h.openShared(page, await h.copyCode(page))).scripts.map(s => s.state)).toEqual(['unsigned', 'unsigned']);
+    expect(await h.keysHere(page)).toHaveLength(0);
+
+    await h.unsignedBox(page).uncheck();
+    await expect.poll(async () => (await h.draftsHere(page)).map(d => d.signing)).toEqual(['on', 'on']);
+});
+
+test('a script can be taken out of its event', async ({ page }) => {
+    await h.newScript(page, { title: 'Moving out' });
+    const before = await h.openShared(page, await h.copyCode(page));
+    await page.locator('#review-event').getByRole('button', { name: 'Event key' }).click();
+    await page.click('#btn-ek-own-event');
+    await page.click('#app-confirm-yes');
+    await expect(page.locator('#ek-status')).toHaveText('This script is now an event of its own.');
+    await page.click('#btn-ek-done');
+    const after = await h.openShared(page, await h.copyCode(page));
+    expect(after).toMatchObject({ state: 'signed', revision: 1 });
+    expect(after.key).not.toBe(before.key);
+});
+
+// ─── Drafts from before scripts were signed ─────────────────────────────────
+
+const OLD_DRAFT = {
+    id: 'old-1', createdAt: '2026-03-01T10:00:00.000Z', lastModified: '2026-03-02T10:00:00.000Z',
+    title: 'Made in spring', description: 'Old words', startDateTime: '2031-05-01T10:00', timezone: 'America/Chicago',
+    actions: [
+        { offsetSeconds: 0, action: 'Start', style: 'normal', hapticPattern: 'single', countdown: false, audioAnnounce: true },
+        { offsetSeconds: 30, action: 'Jump!', style: 'alert', hapticPattern: 'triple', countdown: true, audioAnnounce: true },
+    ],
+    repeatUntil: '', repeatCount: 3, codaGapSeconds: null, timeWindowSeconds: 45,
+    defaultMode: 'cue', leadIn: 'Stand by to', leadInAlone: false,
+};
+
+/** Put a draft in the database exactly as an older build left it. */
+async function plantOldDraft(page) {
+    await page.evaluate(async (draft) => {
+        await draftManager.listDrafts();
+        const db = await openDraftDB();
+        await new Promise((resolve, reject) => {
+            const tx = db.transaction(DRAFT_STORE, 'readwrite');
+            tx.objectStore(DRAFT_STORE).put(draft);
+            tx.oncomplete = resolve;
+            tx.onabort = reject;
+        });
+        db.close();
+    }, OLD_DRAFT);
+    await h.goHome(page);
+}
+
+test('an old draft stays unsigned until it is edited, and loses nothing', async ({ page }) => {
+    await plantOldDraft(page);
+    await h.openDraft(page, 'Made in spring');
+    await h.nextToReview(page);
+    await expect(page.locator('#review-event .ev-line')).toHaveText('Not signed. This script was made before Conductor signed scripts.');
+    expect(await h.openShared(page, await h.copyCode(page))).toMatchObject({ state: 'unsigned', title: 'Made in spring', steps: ['Start', 'Jump!'] });
+    expect(await h.keysHere(page)).toHaveLength(0);
+
+    const [saved] = await h.draftsHere(page);
+    const { lastModified, codaGapSeconds, ...kept } = OLD_DRAFT;
+    expect(saved).toMatchObject(kept);
+    expect(saved.signing).toBeUndefined();
+
+    await h.goHome(page);
+    await h.openDraft(page, 'Made in spring');
+    await page.fill('#ed-description', 'New words');
+    await h.nextToReview(page);
+    expect(await h.openShared(page, await h.copyCode(page))).toMatchObject({ state: 'signed', description: 'New words' });
+});
+
+test('an old draft can be signed without editing it', async ({ page }) => {
+    await plantOldDraft(page);
+    await h.openDraft(page, 'Made in spring');
+    await h.nextToReview(page);
+    await h.unsignedBox(page).uncheck();
+    await expect(page.locator('#review-event .ev-line')).toContainText('Sharing signs this script.');
+    expect((await h.openShared(page, await h.copyCode(page))).state).toBe('signed');
+});

@@ -73,8 +73,9 @@ async function shareableScripts() {
 /** Every script of the event being edited, in the order they were made. */
 async function scriptsOfEvent(own) {
     const { editor } = own;
-    const mine = { id: editor.draftId || '', title: own.event.title, event: own.event, holder: editor, isThis: true };
+    const mine = { id: 'this', title: own.event.title, event: own.event, holder: editor, isThis: true };
     if (!editor.eventId) return [mine];
+    if (editor.saving) await editor.saving.catch(() => {}); // a new draft gets its id
     const drafts = (await draftManager.listDrafts().catch(() => []))
         .filter(d => d.eventId === editor.eventId)
         .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
