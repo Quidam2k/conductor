@@ -166,16 +166,21 @@ function drawBadge(el, facts, onReady = () => {}) {
     });
 }
 
-/** A badge with its label, and the event's name beside it. */
+/** A badge with its label. The event's name comes beside it once the badge is
+ *  there, never before: a stranger may have made it look like one. */
 function badgeBlock(label, opened) {
     const box = make('div', 'code-badge-block');
     box.append(make('p', 'code-small', label));
     const badge = make('p', 'code-badge');
-    drawBadge(badge, opened, ({ numbers }) => joined.setBadge(opened, numbers));
     box.append(badge);
-    const name = make('p', 'code-small', 'This code calls its event: ');
-    name.append(make('strong', 'code-name', opened.name));
-    box.append(name);
+    drawBadge(badge, opened, ({ numbers }) => {
+        joined.setBadge(opened, numbers);
+        const posing = looksLikeBadge(opened.name);
+        const name = make('p', 'code-small', posing ? 'The name this code gives its event looks like a badge, so it is not shown.'
+            : 'This code calls its event: ');
+        if (!posing) name.append(make('strong', 'code-name', opened.name));
+        box.append(name);
+    });
     return box;
 }
 
@@ -564,7 +569,7 @@ function renderWhole() {
     $('whole-count').textContent = opened.scripts.length ? severalScriptsNote(opened.scripts.length) + ' What each one calls itself:' : '';
     opened.scripts.forEach((script, index) => {
         const li = make('li');
-        li.append(wholeRow(script, index, opened.state === 'mixed'));
+        li.append(wholeRow(script, index));
         list.append(li);
     });
     whenShown(() => {
@@ -573,7 +578,7 @@ function renderWhole() {
 }
 
 /** One script to pick, with its own status. */
-function wholeRow(script, index, showName) {
+function wholeRow(script, index) {
     const status = statusOf(script);
     const btn = make('button', status.needsSecondTap ? 'loud' : '');
     btn.type = 'button';
@@ -584,7 +589,6 @@ function wholeRow(script, index, showName) {
         btn.append(make('span', '', formatLocalStart(evt).timeStr + ', ' + countOf(evt.timeline.length, 'step')));
     }
     btn.append(make('span', 'code-small', (status.needsSecondTap ? '⚠ ' : '') + status.line + (status.note ? ' ' + status.note : '')));
-    if (showName && script.name) btn.append(make('span', 'code-small', 'It calls its event: ' + script.name));
     if (script.event) btn.addEventListener('click', () => pickScript(index));
     else btn.disabled = true;
     return btn;
