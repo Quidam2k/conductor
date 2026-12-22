@@ -142,7 +142,7 @@ Below that, **What this phone will say** lists the exact words of every step, so
 
 **What a badge can't tell you.** It shows that two codes were made with the same key. It does not show that the person holding the key means well, and there is no way to cancel a stolen key. It does not cover recordings, which come from a voice pack. A copied website can show any badge it likes, so scan from inside the Conductor you already have.
 
-**What your phone keeps.** For an event you joined: its key, its badge, fingerprints of its name and scripts, and dates. It is removed when you open Conductor more than a day after the event ended, and by **Clear This Phone**. Until then, someone holding your phone and the event's code could tell that you joined it.
+**What your phone keeps.** For an event you joined: its key, its badge, fingerprints of its name and scripts, and dates. So the phone does keep a fingerprint of the event's name: nobody can read the name from it, but someone who guesses the name can check the guess. It is removed when you open Conductor more than a day after the event ended, and by **Clear This Phone**. Until then, someone holding your phone and the event's code could tell that you joined it.
 
 To find out what any other QR code or link is, tap **Check a Code** on the Home screen. It explains the code in words and opens nothing.
 
