@@ -88,36 +88,18 @@ function decodeEvent(encodedString) {
 const MAX_EVENT_BYTES = 5 * 1024 * 1024;
 
 /**
- * Gunzip with a hard output cap. Streams through pako.Inflate and aborts as
- * soon as the output passes MAX_EVENT_BYTES, so a zip bomb is rejected before
- * it is fully inflated into memory (checking length after pako.ungzip was too late).
+ * Gunzip event data, capped at MAX_EVENT_BYTES (see boundedGunzip.js).
  * @param {Uint8Array} bytes
  * @returns {Uint8Array}
  * @throws {Error} If the data is too large or not valid gzip
  */
 function safeUngzip(bytes) {
-    const inflator = new pako.Inflate();
-    const chunks = [];
-    let total = 0;
-    let tooLarge = false;
-    inflator.onData = (chunk) => {
-        if (tooLarge) return;
-        total += chunk.length;
-        if (total > MAX_EVENT_BYTES) { tooLarge = true; return; }
-        chunks.push(chunk);
-    };
-    // Feed in small slices so we can stop between them once the cap trips.
-    const SLICE = 16 * 1024;
-    for (let i = 0; i < bytes.length && !tooLarge; i += SLICE) {
-        inflator.push(bytes.subarray(i, i + SLICE), i + SLICE >= bytes.length);
-        if (inflator.err) throw new Error(inflator.msg || 'invalid compressed data');
+    try {
+        return boundedGunzip(bytes, MAX_EVENT_BYTES);
+    } catch (e) {
+        if (e.tooLarge) throw new Error('Event data too large (possible zip bomb)');
+        throw e;
     }
-    if (tooLarge) throw new Error('Event data too large (possible zip bomb)');
-    if (!inflator.ended) throw new Error('truncated compressed data');
-    const out = new Uint8Array(total);
-    let off = 0;
-    for (const c of chunks) { out.set(c, off); off += c.length; }
-    return out;
 }
 
 // ─── Encryption (AES-256-GCM) ────────────────────────────────────────────────

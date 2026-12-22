@@ -2,12 +2,15 @@
  * Conductor PWA - Resource Pack Manager
  *
  * Handles resource pack import, storage, and playback:
- * - Zip file parsing (central directory, deflate via DecompressionStream/pako)
+ * - Zip file parsing (central directory, size-capped inflate)
  * - IndexedDB: store manifests + audio ArrayBuffers persistently
  * - AudioBuffer cache: decode on demand for low-latency playback
  * - Resolver: synchronous (cueId, packId) → boolean for audioService integration
  *
- * Requires: pako.min.js (fallback decompression)
+ * Packs come from strangers (a file, a beam), so a zip's own size fields are
+ * never trusted and nothing is stored until the whole pack has been checked.
+ *
+ * Requires: pako.min.js, boundedGunzip.js
  */
 
 // ─── Constants ──────────────────────────────────────────────────────────────
@@ -17,6 +20,12 @@ const RPM_DB_VERSION = 2;
 const RPM_STORE_MANIFESTS = 'manifests';
 const RPM_STORE_AUDIO = 'audio';
 const RPM_STORE_EVENTS = 'events';
+
+const RPM_MAX_PACK_BYTES = 100 * 1024 * 1024; // everything one pack unpacks to
+const RPM_MAX_FILE_BYTES = 50 * 1024 * 1024;  // one audio file
+const RPM_MAX_TEXT_BYTES = 5 * 1024 * 1024;   // manifest.json or one event script
+const RPM_MAX_CUES = 5000;
+const RPM_MAX_EVENTS = 500;
 
 // ─── Zip parsing helpers ────────────────────────────────────────────────────
 
@@ -122,75 +131,85 @@ function extractZipEntryData(buffer, entry) {
 }
 
 /**
- * Decompress deflate data. Tries native DecompressionStream first, falls back to pako.
- * @param {Uint8Array} compressed
+ * Extract a file from a zip as Uint8Array. The inflate stops at the size the
+ * zip declares, so a small file cannot unpack to more than it says.
+ * @param {ArrayBuffer} zipBuffer
+ * @param {{name: string, compressedSize: number, uncompressedSize: number, compressionMethod: number, offset: number}} entry
+ * @param {number} [maxBytes] - Largest declared size to accept
  * @returns {Promise<Uint8Array>}
  */
-async function decompressDeflate(compressed) {
-    // Try native DecompressionStream (raw deflate)
-    if (typeof DecompressionStream !== 'undefined') {
+async function extractZipFile(zipBuffer, entry, maxBytes = RPM_MAX_FILE_BYTES) {
+    const label = entry.name.slice(0, 80);
+    if (entry.uncompressedSize > maxBytes) {
+        throw new Error('File too large: ' + label + ' (' +
+            Math.round(entry.uncompressedSize / 1024 / 1024) + ' MB, max ' +
+            Math.round(maxBytes / 1024 / 1024) + ' MB)');
+    }
+
+    let data = extractZipEntryData(zipBuffer, entry);
+    const sizeMismatch = () => new Error('Invalid zip: size mismatch for ' + label);
+
+    if (entry.compressionMethod === 8) {
         try {
-            const ds = new DecompressionStream('deflate-raw');
-            const writer = ds.writable.getWriter();
-            const reader = ds.readable.getReader();
-
-            writer.write(compressed);
-            writer.close();
-
-            const chunks = [];
-            let totalLen = 0;
-            while (true) {
-                const { done, value } = await reader.read();
-                if (done) break;
-                chunks.push(value);
-                totalLen += value.length;
-            }
-
-            const result = new Uint8Array(totalLen);
-            let offset = 0;
-            for (const chunk of chunks) {
-                result.set(chunk, offset);
-                offset += chunk.length;
-            }
-            return result;
+            data = boundedGunzip(data, entry.uncompressedSize, { raw: true });
         } catch (e) {
-            // Fall through to pako
+            throw e.tooLarge ? sizeMismatch() : new Error('Invalid zip: could not unpack ' + label);
         }
+    } else if (entry.compressionMethod !== 0) {
+        throw new Error('Unsupported compression method: ' + entry.compressionMethod);
     }
 
-    // Fallback: pako (raw inflate)
-    if (typeof pako !== 'undefined') {
-        return pako.inflateRaw(compressed);
-    }
-
-    throw new Error('No decompression available (need DecompressionStream or pako)');
+    if (data.length !== entry.uncompressedSize) throw sizeMismatch();
+    return data;
 }
 
 /**
- * Extract a file from a zip as Uint8Array.
- * @param {ArrayBuffer} zipBuffer
- * @param {{name: string, compressedSize: number, uncompressedSize: number, compressionMethod: number, offset: number}} entry
- * @returns {Promise<Uint8Array>}
+ * Check an untrusted manifest and tidy its display fields in place.
+ * Pack ids may be anything a person would type, except a colon (audio is
+ * stored under "packId:cueId") or a leading "__" (built-in voices).
+ * @param {*} manifest - Parsed manifest.json
+ * @returns {Object} The same manifest
+ * @throws {Error} "Invalid pack: ..."
  */
-async function extractZipFile(zipBuffer, entry) {
-    // Guard against zip bombs: 50MB per file is generous for audio cues
-    const MAX_UNCOMPRESSED = 50 * 1024 * 1024;
-    if (entry.uncompressedSize > MAX_UNCOMPRESSED) {
-        throw new Error('File too large: ' + entry.name + ' (' +
-            Math.round(entry.uncompressedSize / 1024 / 1024) + ' MB, max 50 MB)');
+function checkPackManifest(manifest) {
+    const isObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+    const bad = (why) => new Error('Invalid pack: ' + why);
+
+    if (!isObject(manifest)) throw bad('manifest.json is not an object');
+    if (!manifest.id || typeof manifest.id !== 'string') throw bad('manifest missing "id"');
+    if (manifest.id.length > 100 || /[:\u0000-\u001f]/.test(manifest.id) || manifest.id.startsWith('__')) {
+        throw bad('"id" must be 100 characters or less, with no colon and no leading "__"');
+    }
+    if (!manifest.name || typeof manifest.name !== 'string') throw bad('manifest missing "name"');
+    if (!isObject(manifest.cues)) throw bad('manifest missing "cues" map');
+
+    const cueIds = Object.keys(manifest.cues);
+    if (cueIds.length > RPM_MAX_CUES) {
+        throw bad('too many cues (' + cueIds.length + ', max ' + RPM_MAX_CUES + ')');
+    }
+    if (cueIds.some(id => id.length > 200)) throw bad('a cue id is longer than 200 characters');
+
+    if (manifest.events != null) {
+        if (!Array.isArray(manifest.events) || !manifest.events.every(isObject)) {
+            throw bad('"events" must be a list of event entries');
+        }
+        if (manifest.events.length > RPM_MAX_EVENTS) {
+            throw bad('too many events (' + manifest.events.length + ', max ' + RPM_MAX_EVENTS + ')');
+        }
+        manifest.events = manifest.events.filter(ref => typeof ref.file === 'string');
+        for (const ref of manifest.events) {
+            ref.name = (ref.name && typeof ref.name === 'string' ? ref.name : ref.file).slice(0, 100);
+        }
     }
 
-    const data = extractZipEntryData(zipBuffer, entry);
-
-    if (entry.compressionMethod === 0) {
-        // Stored (no compression)
-        return data;
-    } else if (entry.compressionMethod === 8) {
-        // Deflate
-        return await decompressDeflate(data);
-    } else {
-        throw new Error('Unsupported compression method: ' + entry.compressionMethod);
+    // Shown on the Packs screen, where a value of the wrong type could break the list
+    manifest.name = manifest.name.slice(0, 100);
+    manifest.version = /^(string|number)$/.test(typeof manifest.version) && manifest.version
+        ? String(manifest.version).slice(0, 40) : '1.0.0';
+    for (const field of ['description', 'url']) {
+        if (field in manifest && typeof manifest[field] !== 'string') delete manifest[field];
     }
+    return manifest;
 }
 
 // ─── IndexedDB helpers ──────────────────────────────────────────────────────
@@ -247,6 +266,20 @@ function idbGetAll(db, store) {
         const req = tx.objectStore(store).getAll();
         req.onsuccess = () => resolve(req.result);
         req.onerror = () => reject(req.error);
+    });
+}
+
+/**
+ * Resolve when a write transaction commits. Listens for "abort", not "error":
+ * a full disk can end a transaction with no "error" event, and tx.error is not
+ * set yet when one does fire.
+ * @param {IDBTransaction} tx
+ * @returns {Promise<void>}
+ */
+function idbCommitted(tx) {
+    return new Promise((resolve, reject) => {
+        tx.oncomplete = () => resolve();
+        tx.onabort = () => reject(tx.error || new Error('Could not save on this phone'));
     });
 }
 
@@ -311,121 +344,155 @@ function createResourcePackManager() {
 
     // ─── Import pipeline ─────────────────────────────────────────
 
-    /**
-     * Import a resource pack from a zip ArrayBuffer.
-     * Parses zip, validates manifest, decodes audio, stores in IDB.
-     *
-     * @param {ArrayBuffer} arrayBuffer - The zip file contents
-     * @param {function(string): void} [onProgress] - Progress callback
-     * @returns {Promise<Object>} The pack manifest
-     */
+    /** First "manifest.json" of a parsed zip, checked. */
+    async function readManifest(arrayBuffer, entries) {
+        const manifestEntry = entries.find(e => e.name === 'manifest.json');
+        if (!manifestEntry) {
+            throw new Error('Invalid pack: missing manifest.json');
+        }
+        const bytes = await extractZipFile(arrayBuffer, manifestEntry, RPM_MAX_TEXT_BYTES);
+        let manifest;
+        try {
+            manifest = JSON.parse(new TextDecoder().decode(bytes));
+        } catch (e) {
+            throw new Error('Invalid pack: manifest.json is not valid JSON');
+        }
+        return checkPackManifest(manifest);
+    }
+
     /**
      * Extract just the manifest from a zip without importing.
-     * Returns null if the zip is invalid or has no manifest.
+     * Returns null if the zip or its manifest would not import.
      */
     async function peekManifest(arrayBuffer) {
         try {
-            const entries = parseZipCentralDirectory(arrayBuffer);
-            const manifestEntry = entries.find(e => e.name === 'manifest.json');
-            if (!manifestEntry) return null;
-            const manifestBytes = await extractZipFile(arrayBuffer, manifestEntry);
-            return JSON.parse(new TextDecoder().decode(manifestBytes));
+            return await readManifest(arrayBuffer, parseZipCentralDirectory(arrayBuffer));
         } catch (e) {
             return null;
         }
     }
 
+    /**
+     * Import a resource pack from a zip ArrayBuffer.
+     * @param {ArrayBuffer} arrayBuffer - The zip file contents
+     * @param {function(string): void} [onProgress] - Progress callback
+     * @returns {Promise<Object>} The pack manifest
+     */
     async function importPack(arrayBuffer, onProgress) {
+        return (await importPackWithValidation(arrayBuffer, onProgress)).manifest;
+    }
+
+    /**
+     * Import a pack: check the zip and manifest, extract audio and bundled
+     * events, then store it all in one transaction, so a pack that fails any
+     * check leaves nothing behind.
+     *
+     * @param {ArrayBuffer} arrayBuffer - The zip file contents
+     * @param {function(string): void} [onProgress]
+     * @returns {Promise<{manifest: Object, validation: Object|null}>}
+     *          validation: event coverage, or null when no events are bundled
+     */
+    async function importPackWithValidation(arrayBuffer, onProgress) {
         const progress = onProgress || (() => {});
 
-        // 1. Parse zip
+        // 1. Parse zip. The declared sizes are only an early reject; the real
+        //    check is the running total in extract() below.
         progress('Parsing zip...');
         const entries = parseZipCentralDirectory(arrayBuffer);
+        const checkTotal = (bytes) => {
+            if (bytes > RPM_MAX_PACK_BYTES) {
+                throw new Error('Invalid pack: too large (' + Math.round(bytes / 1024 / 1024) +
+                    ' MB, max ' + RPM_MAX_PACK_BYTES / 1024 / 1024 + ' MB)');
+            }
+        };
+        checkTotal(entries.reduce((sum, e) => sum + e.uncompressedSize, 0));
 
-        // 2. Find and parse manifest
-        const manifestEntry = entries.find(e => e.name === 'manifest.json');
-        if (!manifestEntry) {
-            throw new Error('Invalid pack: missing manifest.json');
-        }
-
-        const manifestBytes = await extractZipFile(arrayBuffer, manifestEntry);
-        const manifestText = new TextDecoder().decode(manifestBytes);
-        let manifest;
-        try {
-            manifest = JSON.parse(manifestText);
-        } catch (e) {
-            throw new Error('Invalid pack: manifest.json is not valid JSON');
-        }
-
-        // 3. Validate manifest
-        if (!manifest.id || typeof manifest.id !== 'string') {
-            throw new Error('Invalid pack: manifest missing "id"');
-        }
-        if (!manifest.name || typeof manifest.name !== 'string') {
-            throw new Error('Invalid pack: manifest missing "name"');
-        }
-        if (!manifest.cues || typeof manifest.cues !== 'object') {
-            throw new Error('Invalid pack: manifest missing "cues" map');
-        }
-
-        // Default version
-        if (!manifest.version) manifest.version = '1.0.0';
-
-        // 4. Extract and store audio files
+        // 2. Manifest
+        const manifest = await readManifest(arrayBuffer, entries);
         await ensureDB(); // Validate DB access before extracting
-        const cueIds = Object.keys(manifest.cues);
-        let processed = 0;
 
-        // Build a map of zip filename → entry for quick lookup
-        const entryMap = new Map();
+        // Many cues may name the same file, so the total counts every extraction.
+        let total = 0;
+        const extract = async (entry, maxBytes) => {
+            checkTotal(total + entry.uncompressedSize);
+            const data = await extractZipFile(arrayBuffer, entry, maxBytes);
+            total += data.length;
+            return data;
+        };
+
+        const entryMap = new Map(); // zip filename → entry
         for (const entry of entries) {
             entryMap.set(entry.name, entry);
         }
 
-        // Extract all audio files first (IDB transactions auto-commit on idle,
-        // so we extract everything before opening the write transaction)
+        // 3. Extract everything first (IDB transactions auto-commit on idle,
+        //    so nothing may be awaited once the write transaction is open)
         progress('Extracting audio...');
+        const cueIds = Object.keys(manifest.cues);
         const audioData = new Map(); // cueId → ArrayBuffer
 
         for (const cueId of cueIds) {
             const filePath = manifest.cues[cueId];
             const entry = entryMap.get(filePath);
             if (!entry) {
-                console.warn(`Pack ${manifest.id}: cue "${cueId}" references missing file "${filePath}"`);
+                console.warn(`Pack ${manifest.id}: cue "${cueId}" references a missing file`);
                 continue;
             }
 
-            const fileData = await extractZipFile(arrayBuffer, entry);
-            audioData.set(cueId, fileData.buffer.slice(
-                fileData.byteOffset,
-                fileData.byteOffset + fileData.byteLength
-            ));
+            const data = await extract(entry, RPM_MAX_FILE_BYTES);
+            // A stored entry is a view into the zip: copy it out
+            audioData.set(cueId, data.length === data.buffer.byteLength
+                ? data.buffer
+                : data.buffer.slice(data.byteOffset, data.byteOffset + data.length));
 
-            processed++;
-            progress(`Extracting: ${processed}/${cueIds.length} cues`);
+            progress(`Extracting: ${audioData.size}/${cueIds.length} cues`);
         }
 
-        // Now write everything to IDB in one transaction
-        progress('Storing in database...');
-        const database2 = await ensureDB();
-        await new Promise((resolve, reject) => {
-            const tx = database2.transaction(
-                [RPM_STORE_MANIFESTS, RPM_STORE_AUDIO],
-                'readwrite'
-            );
-            tx.oncomplete = () => resolve();
-            tx.onerror = () => reject(tx.error);
-
-            // Store manifest
-            tx.objectStore(RPM_STORE_MANIFESTS).put(manifest);
-
-            // Store audio
-            const audioStore = tx.objectStore(RPM_STORE_AUDIO);
-            for (const [cueId, buffer] of audioData) {
-                const key = manifest.id + ':' + cueId;
-                audioStore.put(buffer, key);
+        const events = [];
+        for (const ref of manifest.events || []) {
+            const entry = entryMap.get(ref.file);
+            if (!entry) {
+                console.warn(`Pack ${manifest.id}: event "${ref.name}" references a missing file`);
+                continue;
             }
-        });
+            const data = await extract(entry, RPM_MAX_TEXT_BYTES);
+            let event = null;
+            try {
+                event = JSON.parse(new TextDecoder().decode(data));
+            } catch (e) { /* reported below */ }
+            if (!event || typeof event !== 'object') {
+                console.warn(`Pack ${manifest.id}: event "${ref.name}" is not a valid event file`);
+                continue;
+            }
+            events.push({ name: ref.name, file: ref.file, event });
+        }
+
+        const validation = events.length > 0
+            ? validatePackEvents(manifest, events)
+            : null;
+
+        // 4. Store it all in one transaction
+        progress('Storing in database...');
+        const database = await ensureDB();
+        const tx = database.transaction(
+            [RPM_STORE_MANIFESTS, RPM_STORE_AUDIO, RPM_STORE_EVENTS],
+            'readwrite'
+        );
+        const committed = idbCommitted(tx);
+        tx.objectStore(RPM_STORE_MANIFESTS).put(manifest);
+        for (const [cueId, buffer] of audioData) {
+            tx.objectStore(RPM_STORE_AUDIO).put(buffer, manifest.id + ':' + cueId);
+        }
+        for (const { name, file, event } of events) {
+            tx.objectStore(RPM_STORE_EVENTS).put({
+                key: manifest.id + ':' + file,
+                packId: manifest.id,
+                name,
+                file,
+                event,
+            });
+        }
+        await committed;
 
         // Clear any stale cache for this pack
         loadedPacks.delete(manifest.id);
@@ -436,7 +503,7 @@ function createResourcePackManager() {
         }
 
         progress('Import complete!');
-        return manifest;
+        return { manifest, validation };
     }
 
     /**
@@ -450,37 +517,35 @@ function createResourcePackManager() {
         // Get manifest to know which cues to delete
         const manifest = await idbGet(database, RPM_STORE_MANIFESTS, packId);
 
-        await new Promise((resolve, reject) => {
-            const tx = database.transaction(
-                [RPM_STORE_MANIFESTS, RPM_STORE_AUDIO, RPM_STORE_EVENTS],
-                'readwrite'
-            );
-            tx.oncomplete = () => resolve();
-            tx.onerror = () => reject(tx.error);
+        const tx = database.transaction(
+            [RPM_STORE_MANIFESTS, RPM_STORE_AUDIO, RPM_STORE_EVENTS],
+            'readwrite'
+        );
+        const committed = idbCommitted(tx);
 
-            tx.objectStore(RPM_STORE_MANIFESTS).delete(packId);
+        tx.objectStore(RPM_STORE_MANIFESTS).delete(packId);
 
-            // Delete all audio entries for this pack
-            if (manifest && manifest.cues) {
-                const audioStore = tx.objectStore(RPM_STORE_AUDIO);
-                for (const cueId of Object.keys(manifest.cues)) {
-                    audioStore.delete(packId + ':' + cueId);
-                }
+        // Delete all audio entries for this pack
+        if (manifest && manifest.cues) {
+            const audioStore = tx.objectStore(RPM_STORE_AUDIO);
+            for (const cueId of Object.keys(manifest.cues)) {
+                audioStore.delete(packId + ':' + cueId);
             }
+        }
 
-            // Delete all event entries for this pack
-            const eventsStore = tx.objectStore(RPM_STORE_EVENTS);
-            const cursorReq = eventsStore.openCursor();
-            cursorReq.onsuccess = (e) => {
-                const cursor = e.target.result;
-                if (cursor) {
-                    if (cursor.value.packId === packId) {
-                        cursor.delete();
-                    }
-                    cursor.continue();
+        // Delete all event entries for this pack
+        const eventsStore = tx.objectStore(RPM_STORE_EVENTS);
+        const cursorReq = eventsStore.openCursor();
+        cursorReq.onsuccess = (e) => {
+            const cursor = e.target.result;
+            if (cursor) {
+                if (cursor.value.packId === packId) {
+                    cursor.delete();
                 }
-            };
-        });
+                cursor.continue();
+            }
+        };
+        await committed;
 
         // Clear cache
         loadedPacks.delete(packId);
@@ -727,9 +792,10 @@ function createResourcePackManager() {
         let total = 0;
 
         for (const { name, event } of events) {
-            if (!event.timeline) continue;
+            if (!Array.isArray(event.timeline)) continue;
 
             for (const action of event.timeline) {
+                if (!action || typeof action !== 'object') continue;
                 // Only check actions that reference this pack
                 if (action.pack !== manifest.id) continue;
                 total++;
@@ -764,81 +830,6 @@ function createResourcePackManager() {
         }
 
         return { covered, uncovered, total };
-    }
-
-    /**
-     * Import a pack and validate bundled events.
-     * Extends importPack by also extracting event files and running validation.
-     *
-     * @param {ArrayBuffer} arrayBuffer - The zip file contents
-     * @param {function(string): void} [onProgress]
-     * @returns {Promise<{manifest: Object, validation: Object|null}>}
-     */
-    async function importPackWithValidation(arrayBuffer, onProgress) {
-        const progress = onProgress || (() => {});
-
-        // Run the normal import first
-        const manifest = await importPack(arrayBuffer, onProgress);
-
-        // If no bundled events, skip validation
-        if (!manifest.events || manifest.events.length === 0) {
-            return { manifest, validation: null };
-        }
-
-        // Extract and parse event files from the zip
-        progress('Validating event coverage...');
-        const entries = parseZipCentralDirectory(arrayBuffer);
-        const entryMap = new Map();
-        for (const entry of entries) {
-            entryMap.set(entry.name, entry);
-        }
-
-        const events = [];
-        for (const eventRef of manifest.events) {
-            const entry = entryMap.get(eventRef.file);
-            if (!entry) {
-                console.warn(`Pack ${manifest.id}: event "${eventRef.name}" references missing file "${eventRef.file}"`);
-                continue;
-            }
-            try {
-                const fileData = await extractZipFile(arrayBuffer, entry);
-                const text = new TextDecoder().decode(fileData);
-                const event = JSON.parse(text);
-                events.push({ name: eventRef.name || eventRef.file, event });
-            } catch (e) {
-                console.warn(`Pack ${manifest.id}: failed to parse event "${eventRef.file}":`, e);
-            }
-        }
-
-        // Store parsed events in IDB for the Pack Events UI
-        if (events.length > 0) {
-            const db = await ensureDB();
-            await new Promise((resolve, reject) => {
-                const tx = db.transaction(RPM_STORE_EVENTS, 'readwrite');
-                tx.oncomplete = () => resolve();
-                tx.onerror = () => reject(tx.error);
-                const store = tx.objectStore(RPM_STORE_EVENTS);
-                for (let i = 0; i < manifest.events.length; i++) {
-                    const eventRef = manifest.events[i];
-                    const match = events.find(e => e.name === (eventRef.name || eventRef.file));
-                    if (match) {
-                        store.put({
-                            key: manifest.id + ':' + eventRef.file,
-                            packId: manifest.id,
-                            name: eventRef.name || eventRef.file,
-                            file: eventRef.file,
-                            event: match.event,
-                        });
-                    }
-                }
-            });
-        }
-
-        const validation = events.length > 0
-            ? validatePackEvents(manifest, events)
-            : null;
-
-        return { manifest, validation };
     }
 
     // ─── Synthetic Pack API (My Voice) ────────────────────────────────
@@ -892,13 +883,12 @@ function createResourcePackManager() {
         const syncManifest = bufferCache.get(packId + ':_manifest_') ||
                               (_lastSyntheticManifest);  // Check in-memory cache
 
-        if (!syncManifest || !syncManifest.cues) {
-            return slug;  // No existing cues to check
-        }
+        // "in" also skips names every object has, like "constructor"
+        const cues = (syncManifest && syncManifest.cues) || {};
 
         let candidate = slug;
         let suffix = 2;
-        while (candidate in syncManifest.cues) {
+        while (candidate in cues) {
             candidate = slug + '-' + suffix;
             suffix++;
         }
@@ -949,17 +939,15 @@ function createResourcePackManager() {
         manifest.version = versionParts[0] + '.' + versionParts[1] + '.' + patch;
 
         // Write to IDB in one transaction
-        await new Promise((resolve, reject) => {
-            const tx = database.transaction(
-                [RPM_STORE_MANIFESTS, RPM_STORE_AUDIO],
-                'readwrite'
-            );
-            tx.oncomplete = () => resolve();
-            tx.onerror = () => reject(tx.error);
+        const tx = database.transaction(
+            [RPM_STORE_MANIFESTS, RPM_STORE_AUDIO],
+            'readwrite'
+        );
+        const committed = idbCommitted(tx);
 
-            tx.objectStore(RPM_STORE_MANIFESTS).put(manifest);
-            tx.objectStore(RPM_STORE_AUDIO).put(wavBytes, packId + ':' + cueId);
-        });
+        tx.objectStore(RPM_STORE_MANIFESTS).put(manifest);
+        tx.objectStore(RPM_STORE_AUDIO).put(wavBytes, packId + ':' + cueId);
+        await committed;
 
         // Update cache
         _lastSyntheticManifest = JSON.parse(JSON.stringify(manifest));  // Deep copy
@@ -989,17 +977,15 @@ function createResourcePackManager() {
         delete manifest.cues[cueId];
 
         // Update IDB
-        await new Promise((resolve, reject) => {
-            const tx = database.transaction(
-                [RPM_STORE_MANIFESTS, RPM_STORE_AUDIO],
-                'readwrite'
-            );
-            tx.oncomplete = () => resolve();
-            tx.onerror = () => reject(tx.error);
+        const tx = database.transaction(
+            [RPM_STORE_MANIFESTS, RPM_STORE_AUDIO],
+            'readwrite'
+        );
+        const committed = idbCommitted(tx);
 
-            tx.objectStore(RPM_STORE_MANIFESTS).put(manifest);
-            tx.objectStore(RPM_STORE_AUDIO).delete(packId + ':' + cueId);
-        });
+        tx.objectStore(RPM_STORE_MANIFESTS).put(manifest);
+        tx.objectStore(RPM_STORE_AUDIO).delete(packId + ':' + cueId);
+        await committed;
 
         // Update cache
         _lastSyntheticManifest = JSON.parse(JSON.stringify(manifest));
@@ -1143,12 +1129,11 @@ function createResourcePackManager() {
 
         manifest.name = clean;
 
-        await new Promise((resolve, reject) => {
-            const tx = database.transaction([RPM_STORE_MANIFESTS], 'readwrite');
-            tx.oncomplete = () => resolve();
-            tx.onerror = () => reject(tx.error);
-            tx.objectStore(RPM_STORE_MANIFESTS).put(manifest);
-        });
+        const tx = database.transaction([RPM_STORE_MANIFESTS], 'readwrite');
+        const committed = idbCommitted(tx);
+
+        tx.objectStore(RPM_STORE_MANIFESTS).put(manifest);
+        await committed;
 
         _lastSyntheticManifest = JSON.parse(JSON.stringify(manifest));
         loadedPacks.delete(packId);  // force a reload so cached manifest copies refresh
@@ -1162,8 +1147,8 @@ function createResourcePackManager() {
      * Build a zip file from files, with real CRC32 checksums.
      * Entries with compress: true are DEFLATE'd (method 8) via pako when
      * that actually shrinks them; everything else is STORE'd. CRC32 is
-     * always over the uncompressed data (zip spec) — importPack's
-     * decompressDeflate handles method 8 on the way back in.
+     * always over the uncompressed data (zip spec) — extractZipFile
+     * handles method 8 on the way back in.
      * @param {Array<{name: string, data: Uint8Array, compress?: boolean}>} files
      * @returns {ArrayBuffer}
      */

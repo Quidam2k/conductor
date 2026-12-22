@@ -15,6 +15,7 @@ const ASSETS = [
     './android-audio-test/index.html',
     './test/index.html',
     './js/models.js',
+    './js/boundedGunzip.js',
     './js/eventEncoder.js',
     './js/timingEngine.js',
     './js/audioService.js',
