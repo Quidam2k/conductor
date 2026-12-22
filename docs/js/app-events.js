@@ -94,12 +94,15 @@ function scriptFromDraft(draft, ownLead) {
     return { id: draft.id, title: draft.title || 'Untitled', event, holder: draft, isThis: false };
 }
 
-/** The scripts a choice stands for. */
-async function chosenScripts(own, { kind, id }) {
+/** The scripts a choice stands for, out of all scripts of the event. */
+const pickScripts = (all, { kind, id }) => kind === 'this' ? all.filter(s => s.isThis)
+    : kind === 'other' ? all.filter(s => s.id === id && s.event)
+    : all.filter(s => s.event);
+
+/** The same, read again from the drafts. */
+async function chosenScripts(own, choice) {
     const all = own.scripts = await scriptsOfEvent(own);
-    const chosen = kind === 'this' ? all.filter(s => s.isThis)
-        : kind === 'other' ? all.filter(s => s.id === id && s.event)
-        : all.filter(s => s.event);
+    const chosen = pickScripts(all, choice);
     if (!chosen.length) throw new Error('That script is no longer on this phone.');
     return chosen;
 }
@@ -388,7 +391,7 @@ function drawSignatureCard(box, own, info, scriptCount) {
     box.style.display = own || passedOn ? '' : 'none';
     if (!own) {
         part('line').textContent = 'Somebody else signed this. It goes out exactly as you got it.';
-        ['signed', 'name-field', 'unsigned-row', 'buttons'].forEach(name => show(name, false));
+        ['recordings', 'signed', 'name-field', 'unsigned-row', 'buttons'].forEach(name => show(name, false));
         return;
     }
 
@@ -403,6 +406,9 @@ function drawSignatureCard(box, own, info, scriptCount) {
         : info ? 'Scripts you share are signed. This phone keeps a key that shows it made this event.'
         : eventKey ? 'The key for this event is no longer on this phone. Sharing makes a new key and a new badge.'
         : 'Sharing signs this script. This phone then keeps a key that shows it made this event.';
+
+    const voice = packManager.getSyntheticPackId();
+    show('recordings', pickScripts(own.scripts, currentChoice()).some(s => s.event.timeline.some(step => step.pack === voice)));
 
     show('signed', signs && !!info);
     if (signs && info) {

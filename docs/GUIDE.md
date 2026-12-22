@@ -109,7 +109,7 @@ Whoever opens the whole event picks their script from a list. The home screen gr
 
 To sign from a second phone, or with somebody organizing with you, tap **Save a locked backup**. Write down the passphrase, which is shown once. On the other phone, tap **Import Event File** on the home screen, pick the file and type the passphrase. Anyone with the file and the passphrase can sign as your event. If two of you change the same script, open the other organizer's latest code in Conductor before you edit, so that your version counts as the newer one.
 
-A signature covers the script, not the recordings in a voice pack.
+A signature covers the script, not the recordings in a voice pack. Your recordings carry an id that is the same in all your events, signed or not, so anyone who has two events that use them can see that they belong together.
 
 ### Lost your event key?
 

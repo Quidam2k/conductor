@@ -85,6 +85,28 @@ test('Share unsigned sends no signature, makes no key and is remembered', async 
     expect(await h.keysHere(page)).toHaveLength(0);
 });
 
+test('the card says that own recordings carry the same id in every event', async ({ page }) => {
+    const line = card(page).locator('.ev-recordings');
+    await h.newScript(page, { title: 'Typed only' });
+    await expect(card(page)).toBeVisible();
+    await expect(line).toBeHidden();
+    await page.click('#btn-add-script');
+    await h.onScreen(page, 'screen-editor-info');
+    await h.finishScript(page, { title: 'With a take' });
+    await page.evaluate(() => {
+        Object.assign(state.editor.actions[0], { pack: packManager.getSyntheticPackId(), cue: 'wave' });
+        finalizeEditorEvent();
+        return drawEventParts();
+    });
+    await expect(line).toHaveText('Your recordings carry an id that is the same in all your events.');
+    await h.unsignedBox(page).check(); // it holds for unsigned scripts too
+    await expect(line).toBeVisible();
+    await page.locator('#review-choices').getByLabel('Only Typed only').check();
+    await expect(line).toBeHidden();
+    await page.locator('#review-choices').getByLabel('The whole event: 2 scripts').check();
+    await expect(line).toBeVisible();
+});
+
 test('Share unsigned after a signed share offers to delete the key right there', async ({ page }) => {
     await h.newScript(page, { title: 'Second thoughts' });
     await h.copyCode(page);
