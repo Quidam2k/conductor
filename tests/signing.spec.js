@@ -107,6 +107,7 @@ test('repeated members are refused even when the key holder signed them', async 
     await expectRefused(await signRaw('{' + evText + body.slice(1), signer));
     await expectRefused(await signRaw('{"title":"Shown elsewhere",' + body.slice(1), signer));
     await expectRefused(await signRaw(body.replace('"n":"Big March"', '"n":"X","n":"Big March"'), signer));
+    await expectRefused(await signRaw('{"sig":"x",' + body.slice(1), signer));
 });
 
 test('a signature moved to another script, key or name', async () => {
