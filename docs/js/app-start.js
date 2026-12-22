@@ -960,8 +960,9 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
             if (reloading) return;
             // Never yank the page out from under a running performance —
             // defer the reload until the user is back on a shallow screen.
-            // Nor from under an editor with unsaved typing in it.
-            if (state.mode === 'live' || state.mode === 'practice' || isEditorScreen(state.mode)) {
+            // Nor from under an editor with unsaved typing in it, or a preview
+            // that would come back empty.
+            if (reloadLoses(state.mode)) {
                 pendingSwReload = true;
                 return;
             }

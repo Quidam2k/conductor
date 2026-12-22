@@ -511,13 +511,28 @@ async function shareVoicePackZip(triggerBtn) {
     }
 }
 
+/**
+ * A shared file is this page plus the stored scripts. Once an update is in,
+ * those are the next build's, so the two must not go into one file.
+ * @returns {boolean} true if the person was told to load the update first
+ */
+function updateBlocksFile() {
+    if (!pendingSwReload && !state.swUpdateWaiting) return false;
+    pendingSwReload = true; // Home then loads it
+    tellPerson('Conductor has an update waiting. '
+        + (state.mode === 'input' ? 'Reload this page first' : 'Go to Home first') + ', then share the file.');
+    return true;
+}
+
 async function shareBundleFile(includeEvent, triggerBtn) {
+    if (updateBlocksFile()) return;
     const encoded = includeEvent ? await encodedToShare() : null;
     if (includeEvent && !encoded) return;
     const origText = triggerBtn ? triggerBtn.textContent : '';
     if (triggerBtn) { triggerBtn.disabled = true; triggerBtn.textContent = 'Preparing...'; }
     try {
         const html = await buildBundledHTML(encoded);
+        if (updateBlocksFile()) return; // it came in meanwhile
         const filename = includeEvent && state.event ? shareMeta().filename : 'conductor.html';
         const file = new File([html], filename, { type: 'text/html' });
 

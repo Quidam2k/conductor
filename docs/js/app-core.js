@@ -270,6 +270,13 @@ let pendingSwReload = false;
 
 const isEditorScreen = (mode) => String(mode).startsWith('editor-');
 
+/** True if a reload on this screen would lose something: a run, typing in the
+ *  editor, or a previewed event that no code brings back. */
+function reloadLoses(mode) {
+    return mode === 'live' || mode === 'practice' || isEditorScreen(mode)
+        || (mode === 'preview' && !!state.event && !currentCode() && !readLoadedCode());
+}
+
 // Back-swipe guard: each screen transition pushes a history entry, so the
 // browser/OS back gesture walks back one screen instead of leaving the app.
 // Set while handling popstate so that navigation doesn't push again.
@@ -331,8 +338,8 @@ function transitionTo(newMode) {
     if (newMode === 'input') clearLoadedCode();
 
     // Deferred SW-update reload: safe now that we're on a shallow screen
-    // (input/preview/packs/editor-info) — nothing time-critical is running.
-    if (pendingSwReload && (screenDepth[newMode] || 0) <= 1 && !isEditorScreen(newMode)) {
+    // (input/preview/packs) — nothing time-critical is running.
+    if (pendingSwReload && (screenDepth[newMode] || 0) <= 1 && !reloadLoses(newMode)) {
         // Let a draft that is being written finish first
         const reload = () => location.reload();
         Promise.resolve(state.editor && state.editor.saving).then(reload, reload);
