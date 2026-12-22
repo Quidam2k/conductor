@@ -1,5 +1,6 @@
 const { test, expect } = require('@playwright/test');
 const h = require('./events-helpers');
+const { settled } = require('./fixtures/settled');
 
 // ═════════════════════════════════════════════════════════════════════
 // The organizer's screens on a small phone at the largest text size, by
@@ -7,7 +8,8 @@ const h = require('./events-helpers');
 // ═════════════════════════════════════════════════════════════════════
 
 /** Text that runs past the right edge, or a box that scrolls sideways. */
-function sideways(page, selector) {
+async function sideways(page, selector) {
+    await settled(page);
     return page.evaluate((selector) => {
         const root = document.querySelector(selector);
         const width = document.documentElement.getBoundingClientRect().right;
@@ -15,7 +17,8 @@ function sideways(page, selector) {
         for (const el of [root, ...root.querySelectorAll('*')]) {
             const box = el.getBoundingClientRect();
             if (!box.width || !box.height) continue;
-            const name = el.tagName + '.' + el.className + '#' + el.id;
+            const moving = [...document.querySelectorAll('*')].filter(e => e.contains(el)).flatMap(e => e.getAnimations().map(a => ' (moving: ' + a.animationName + ')')).join('');
+            const name = el.tagName + '.' + el.className + '#' + el.id + moving;
             if (box.right > width + 1 || box.left < -1) out.push(name + ' reaches ' + Math.round(box.right));
             if (/auto|scroll/.test(getComputedStyle(el).overflowX) && el.scrollWidth > el.clientWidth + 1) out.push(name + ' scrolls');
         }
@@ -107,7 +110,9 @@ test('everything has a name and can be reached by keyboard', async ({ page }) =>
     // From the share overlay the panel comes back to it, still trapped
     await page.click('#btn-show-qr');
     await page.locator('#share-event').getByRole('button', { name: 'Event key' }).click();
+    await expect(panel).toBeVisible(); // before that, Escape is for the share overlay
     await page.keyboard.press('Escape');
+    await expect(panel).toBeHidden();
     await expect(page.locator('#qr-display-overlay')).toBeVisible();
     await page.locator('#btn-qr-display-close').focus();
     await page.keyboard.press('Shift+Tab');
