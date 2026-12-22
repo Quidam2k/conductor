@@ -526,6 +526,10 @@ function drawSteps(evt, hasCue) {
     $('preview-summary').textContent = summaryText(evt, steps);
 
     const notes = [];
+    if (steps.some(s => [s.says, ...s.later].some(l => l && l.cut))) {
+        notes.push('A step here has a line that is too long. Only its first ' + MAX_SPOKEN_CHARS.toLocaleString('en-US')
+            + ' characters or so are said, as shown.');
+    }
     if (steps.some(s => s.says && s.says.notice !== null)) {
         notes.push('If you join late, a warning may be cut to “' + plainLabel(audio.shortNoticeText({ leadIn: evt.leadIn })) + '”.');
     }

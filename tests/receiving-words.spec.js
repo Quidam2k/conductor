@@ -1,0 +1,102 @@
+const { test, expect } = require('@playwright/test');
+const { soon, unsigned, quiet, onScreen, openLink } = require('./fixtures/check-helpers');
+
+// A stranger's step can be any text. Whatever it is, the phone must say what
+// the preview shows, and must never call itself ready for a pocket when a step
+// has no voice there.
+
+test.use({ serviceWorkers: 'block' });
+test.setTimeout(60000);
+test.beforeEach(async ({ page }) => {
+    await quiet(page);
+    // The speech engine asks for keyboard input this way when it takes a line for an option
+    await page.addInitScript(() => {
+        window.__asked = 0;
+        window.prompt = () => { window.__asked++; throw new Error('asked for keyboard input'); };
+    });
+});
+
+const start = () => Date.now() + 5 * 60000;
+function event(steps, extra = {}) {
+    const from = start();
+    const at = (sec) => new Date(from + sec * 1000).toISOString();
+    return soon({ startTime: at(0), timeline: steps.map(({ sec, ...s }, i) => ({ time: at(sec ?? (i + 1) * 30), ...s })), ...extra });
+}
+
+/** Go live or practise, and wait until the track is made. */
+async function run(page, mode) {
+    if (mode === 'live') {
+        await page.click('#btn-go-live');
+        await page.click('#btn-preflight-go');
+    } else await page.click('#btn-start-practice');
+    await onScreen(page, mode);
+    await page.waitForFunction(() => state.audioDebug && state.audioDebug.bake, null, { timeout: 30000 });
+    return page.evaluate(() => ({ robot: state.audioDebug.robot, bake: state.audioDebug.bake, asked: window.__asked }));
+}
+
+/** Seconds of sound the robot makes of each line, 0 for none. */
+const lengths = (page, lines) => page.evaluate(async (texts) => {
+    await robotVoice.load();
+    const ctx = packManager.getAudioContext();
+    return texts.map(t => { const b = robotVoice.synthToAudioBuffer(t, 'trigger', ctx); return b ? b.duration : 0; });
+}, lines);
+
+test('a line that starts with "-" is read out, not taken for an option', async ({ page }) => {
+    await page.goto('/');
+    for (const sec of await lengths(page, ['- wave left!', '-w x!', '--stdin!', '-q!', '-5!'])) expect(sec).toBeGreaterThan(0.3);
+    expect(await page.evaluate(() => window.__asked)).toBe(0);
+});
+
+test('"[[" does not switch the voice to spelling out sounds', async ({ page }) => {
+    await page.goto('/');
+    const [bracketed, apart, tripled] = await lengths(page, ["[[st'eI h'i@]]!", "[ [st'eI h'i@]]!", "[[[st'eI h'i@]]!"]);
+    expect(bracketed).toBe(apart);
+    expect(tripled).toBeCloseTo(apart, 1);
+});
+
+for (const mode of ['live', 'practice']) {
+    test('steps typed as a list with dashes play on a locked phone: ' + mode, async ({ page }) => {
+        await openLink(page, unsigned(event([{ action: '- wave left' }, { action: '-w x' }, { action: '--stdin' }])));
+        const { robot, bake, asked } = await run(page, mode);
+        expect(asked).toBe(0);
+        expect(robot).toMatchObject({ ok: true, failed: 0 });
+        expect(bake).toMatchObject({ ok: true, robotCues: 6 });
+        const note = page.locator(mode === 'live' ? '#live-pocket-banner' : '#practice-rehearsal-note');
+        await expect(note).toContainText(mode === 'live' ? 'Pocket-ready' : 'Pocket rehearsal');
+    });
+
+    test('a step the robot voice cannot read is named, and nothing says pocket-ready: ' + mode, async ({ page }) => {
+        // Seen before on this phone: the good news shows once, this must show every time
+        await page.addInitScript(() => localStorage.setItem('conductor-pocket-banner-baked', '1'));
+        await openLink(page, unsigned(event([{ action: 'Wave' }, { action: '...', mode: 'clip' }])));
+        const { robot, bake } = await run(page, mode);
+        expect(bake.ok).toBe(true);
+        expect(robot.failed).toBe(1);
+        const note = page.locator(mode === 'live' ? '#live-pocket-banner' : '#practice-rehearsal-note');
+        await expect(note).toContainText('No voice on a locked phone for the step “...”');
+        await expect(page.locator('#screen-' + mode)).not.toContainText(/Pocket-ready|keeps playing/);
+        await expect(page.locator('#audio-debug-' + mode)).toContainText('not every step has a voice');
+    });
+}
+
+test('a very long line is cut at a word, the preview shows the cut and says so', async ({ page }) => {
+    const long = 'go left now '.repeat(2500);
+    await openLink(page, unsigned(event([{ action: long, mode: 'clip' }, { action: 'Wave' }])));
+    const shown = await page.locator('#preview-actions li').first().locator('.said').textContent();
+    expect(shown.length).toBeLessThanOrEqual(3000);
+    expect(shown.length).toBeGreaterThan(2980);
+    expect(long.startsWith(shown + ' ')).toBe(true);
+    await expect(page.locator('#preview-words-note')).toContainText('A step here has a line that is too long. Only its first 3,000 characters or so are said, as shown.');
+    const asked = await page.evaluate(() => {
+        const e = state.event;
+        return audio.robotLinesForTimeline(e.timeline, e.defaultNoticeSeconds, computeActionMeta(e.timeline, e.defaultNoticeSeconds), {}).map(l => l.text);
+    });
+    expect(asked[0]).toBe(shown);
+    // The voice itself keeps to the limit too, whoever asks it
+    expect(await page.evaluate(t => robotVoice.cueId('clip', t), long)).toBe('clip:' + shown);
+});
+
+test('an ordinary event says nothing about long lines', async ({ page }) => {
+    await openLink(page, unsigned(event([{ action: 'Wave' }, { action: 'x'.repeat(2900) }])));
+    await expect(page.locator('#preview-words-note')).not.toContainText('too long');
+});

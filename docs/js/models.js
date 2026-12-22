@@ -180,6 +180,38 @@ function sameLeadIn(a, b) {
     return spoken(a) === spoken(b);
 }
 
+// ─── Spoken lines ───────────────────────────────────────────────────────────
+
+/**
+ * Longest line a phone is asked to say, in characters: over three minutes of
+ * speech. The robot voice makes a line in one go, and tens of thousands of
+ * letters, which fit in a short link, would freeze the page. The longest line
+ * in our own guides, a warning that names 122 steps, has 2,684.
+ */
+const MAX_SPOKEN_CHARS = 3000;
+
+/** Any text as one line with single spaces. */
+function oneLine(value) {
+    return String(value ?? '').replace(/\s+/g, ' ').trim();
+}
+
+function isTooLongToSay(value) {
+    return oneLine(value).length > MAX_SPOKEN_CHARS;
+}
+
+/**
+ * A line exactly as it is said, and as the preview shows it: every voice gets
+ * its words from here. A line that is too long ends at the last whole word.
+ */
+function spokenLine(value) {
+    const line = oneLine(value);
+    if (line.length <= MAX_SPOKEN_CHARS) return line;
+    const start = line.slice(0, MAX_SPOKEN_CHARS + 1);
+    const lastSpace = start.lastIndexOf(' ');
+    if (lastSpace > 0) return start.slice(0, lastSpace);
+    return line.slice(0, MAX_SPOKEN_CHARS).replace(/[\uD800-\uDBFF]$/, '');
+}
+
 // ─── Conversion helpers ─────────────────────────────────────────────────────
 
 /**

@@ -261,7 +261,9 @@ function startDisplay(evt) {
 // it shows once per device (localStorage). The fallback warning is a per-run
 // status — this run's screen must stay on — so it shows every time.
 function showPocketBanner() {
-    if (state.bakedActive) {
+    if (state.bakedActive && noVoiceText()) {
+        showBanner('live-pocket-banner', noVoiceText(), 'warning');
+    } else if (state.bakedActive) {
         const key = 'conductor-pocket-banner-baked';
         let seen = false;
         try {
