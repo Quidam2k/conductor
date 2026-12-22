@@ -1561,6 +1561,7 @@
             <h3>📦 Share Your Voice Pack</h3>
             <p id="ed-voice-share-count">0 recorded cues</p>
             <p class="voice-share-hint">Import the zip file via Manage Packs to use these recordings in other events.</p>
+            <p class="voice-share-hint">Deleting My Voice in Manage Packs erases these recordings.</p>
             <button id="btn-share-voice-pack" class="btn-primary">Share Voice Pack</button>
             <button id="btn-beam-voice-pack" class="btn-outline">Beam via QR to a Nearby Phone</button>
         </div>
@@ -5069,6 +5070,19 @@ function updateRecordingSectionState(section, state, errorMsg = '') {
 }
 
 /**
+ * Store a take for a timeline row and point the row's cue at it. A row that
+ * already owns a recording replaces it; a "fresh take" row never does, because
+ * the cue it has may be shared with other rows.
+ */
+async function saveTake(action, audioBuffer) {
+    const own = !action.freshTake && action.pack === packManager.getSyntheticPackId()
+        && action.cue && action.cue !== 'prep-lead';
+    const { cueId } = await packManager.saveSyntheticCue(
+        own ? action.cue : packManager.generateCueId(action.action), audioBuffer, { overwrite: !!own });
+    action.cue = cueId;
+}
+
+/**
  * Set the preview audio source and show it.
  */
 function showRecordingPreview(section, blob) {
@@ -5505,18 +5519,9 @@ $('btn-batch-use').addEventListener('click', async () => {
 
         if (step.kind === 'prep-lead') {
             // The one reusable lead — saved under the reserved id, no action involved.
-            await packManager.saveSyntheticCue('prep-lead', processed.audioBuffer);
+            await packManager.saveSyntheticCue('prep-lead', processed.audioBuffer, { overwrite: true });
         } else {
-            // A freshTake row wants its OWN distinct cue even if it inherited a
-            // shared one — never overwrite the shared take. Otherwise, re-record
-            // in place when this row already owns a synthetic cue.
-            if (!action.freshTake && action.pack === syntheticPackId && action.cue) {
-                await packManager.saveSyntheticCue(action.cue, processed.audioBuffer);
-            } else {
-                const cueId = packManager.generateCueId(action.action);
-                await packManager.saveSyntheticCue(cueId, processed.audioBuffer);
-                action.cue = cueId;
-            }
+            await saveTake(action, processed.audioBuffer);
 
             // Set the pack
             action.pack = syntheticPackId;
@@ -5752,7 +5757,7 @@ $('ed-action-list').addEventListener('click', (e) => {
             (async () => {
                 try {
                     const processed = await processRecording(recState.blob);
-                    await packManager.saveSyntheticCue('prep-lead', processed.audioBuffer);
+                    await packManager.saveSyntheticCue('prep-lead', processed.audioBuffer, { overwrite: true });
                     updateRecordingSectionState(section, 'recorded');
                     saveDraftFromEditor().catch(() => {});
                     protectRecordings();
@@ -5767,17 +5772,7 @@ $('ed-action-list').addEventListener('click', (e) => {
             try {
                 const processed = await processRecording(recState.blob);
                 const syntheticPackId = packManager.getSyntheticPackId();
-                const cueId = packManager.generateCueId(action.action);
-
-                // If action already has a cue from this pack, reuse the cueId
-                if (action.pack === syntheticPackId && action.cue) {
-                    // Overwrite existing cue
-                    await packManager.saveSyntheticCue(action.cue, processed.audioBuffer);
-                } else {
-                    // Save as new cue
-                    await packManager.saveSyntheticCue(cueId, processed.audioBuffer);
-                    action.cue = cueId;
-                }
+                await saveTake(action, processed.audioBuffer);
 
                 // Set the pack to synthetic pack
                 action.pack = syntheticPackId;
@@ -6734,9 +6729,15 @@ async function importPackFromFile(file, statusEl = $('import-status')) {
 }
 
 async function deletePackUI(packId) {
-    if (!(await askConfirm('Delete this resource pack?', 'Delete'))) return;
-
     try {
+        // My Voice is the one pack that may exist nowhere else
+        const recordings = packId === packManager.getSyntheticPackId()
+            ? await packManager.getSyntheticCueCount() : 0;
+        const ok = recordings
+            ? await askConfirm('Delete ' + recordings + ' recorded cue' + (recordings === 1 ? '' : 's')
+                + '? This cannot be undone. Share your voice pack first if you want a copy.', 'Delete', 'Keep')
+            : await askConfirm('Delete this resource pack?', 'Delete');
+        if (!ok) return;
         await packManager.deletePack(packId);
         renderPackManager();
     } catch (e) {
