@@ -107,7 +107,7 @@ Whoever opens the whole event picks their script from a list. The home screen gr
 
 **Your scripts are signed.** The first time you share, Conductor makes a key for the event and shows a badge of four words. Announce those four words where people already trust you, so they can check a code against them. The phone then keeps a key that shows it made the event. If you do not want that, tick **Share unsigned** before you share.
 
-To sign from a second phone, or with somebody organizing with you, tap **Save a locked backup**. Write down the passphrase, which is shown once. On the other phone, open **Event keys and backups** (under **My Drafts**) or **Event key** (on **Review & Share**), and load the file. Anyone with the file and the passphrase can sign as your event.
+To sign from a second phone, or with somebody organizing with you, tap **Save a locked backup**. Write down the passphrase, which is shown once. On the other phone, tap **Import Event File** on the home screen, pick the file and type the passphrase. Anyone with the file and the passphrase can sign as your event.
 
 A signature covers the script, not the recordings in a voice pack.
 

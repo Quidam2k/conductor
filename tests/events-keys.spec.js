@@ -206,16 +206,24 @@ test('a locked backup carries on signing on another phone', async ({ page, brows
     await phone.context().close();
 });
 
-test('a backup file picked elsewhere opens the panel, waiting for its passphrase', async ({ page }) => {
+test('Import Event File takes a locked backup too, on a phone that has nothing yet', async ({ page, browser }) => {
     await h.newScript(page, { title: 'Straight in' });
-    await h.copyCode(page);
+    const first = await h.openShared(page, await h.copyCode(page));
     const backup = await saveBackup(page);
-    await page.evaluate(async () => eventKeys.remove((await eventKeys.list())[0].key));
-    await page.evaluate((text) => openKeyPanelWithFile(text), backup.text);
-    await expect(page.locator('#ek-load-passphrase')).toBeFocused();
-    await page.keyboard.type(backup.passphrase);
-    await page.click('#btn-ek-load');
-    await expect(page.locator('#ek-status')).toContainText('Loaded the key for “Straight in”.', { timeout: 20000 });
+
+    const phone = await anotherPhone(browser);
+    await phone.setInputFiles('#event-file-input',
+        { name: backup.name, mimeType: 'text/plain', buffer: Buffer.from('\n' + backup.text + '\n') });
+    await expect(phone.locator('#event-key-overlay')).toBeVisible();
+    await expect(phone.locator('#ek-load-passphrase')).toBeFocused();
+    await expect(phone.locator('#input-error')).toBeEmpty();
+    await phone.keyboard.type(backup.passphrase);
+    await phone.click('#btn-ek-load');
+    await expect(phone.locator('#ek-status')).toContainText('Loaded the key for “Straight in”.', { timeout: 20000 });
+    expect((await h.keysHere(phone)).map(k => k.key)).toEqual([first.key]);
+    await phone.click('#btn-ek-done');
+    await expect(phone.getByRole('region', { name: 'Event: Straight in' })).toBeVisible();
+    await phone.context().close();
 });
 
 // ─── A key that is lost, kept or left behind ────────────────────────────────

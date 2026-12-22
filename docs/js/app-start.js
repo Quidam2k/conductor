@@ -72,6 +72,10 @@ $('event-file-input').addEventListener('change', (e) => {
     const file = e.target.files[0];
     if (file) {
         file.text().then(async text => {
+            if (text.trim().startsWith(KEY_FILE_PREFIX)) { // a locked backup of an event's key
+                await openKeyPanelWithFile(text);
+                return;
+            }
             const draft = parseDraftFile(text);
             if (draft) { // an exported draft goes back to the editor, as a new draft
                 await loadDraft((await draftManager.saveDraft(draft)).id);
