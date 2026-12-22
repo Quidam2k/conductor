@@ -17,6 +17,8 @@ const ASSETS = [
     './js/models.js',
     './js/boundedGunzip.js',
     './js/eventEncoder.js',
+    './js/eventSigning.js',
+    './js/badgeWords.js',
     './js/timingEngine.js',
     './js/audioService.js',
     './js/audioMp3.js',
