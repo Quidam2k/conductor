@@ -66,7 +66,7 @@ const state = {
     sharePassword: null,        // Set when password-protect checkbox is checked
     weakPasswordAck: null,      // The short password the author pressed past the warning for
     shareCache: null,           // { plain, password, promise }: the locked code last made (getShareEncoded)
-    protectedSource: null,      // { event, code }: the v1e_/v1f_ code state.event was unlocked from, so re-shares stay locked
+    codeSource: null,           // { event, opened, lockedCode, whole }: the code state.event came from (adoptCode; read it with currentCode)
     swUpdateWaiting: false,      // True once a newer Service Worker has installed and is waiting (preflight "refresh" warning)
     editor: {
         title: '',
@@ -95,6 +95,8 @@ const robotVoice = createRobotVoice({
 });
 audio.setRobotCueId((style, text) => robotVoice.cueId(style, text));
 const draftManager = createDraftManager();
+const joined = createJoinedEvents();     // events this phone has joined, by the key that signed them
+const eventKeys = createEventKeys();     // keys of the events made on this phone
 let timelinePractice = null;    // CircularTimeline for practice canvas
 let timelineLive = null;        // CircularTimeline for live canvas
 

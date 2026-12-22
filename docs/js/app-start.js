@@ -18,12 +18,7 @@ setHostBanner();
 // ═══════════════════════════════════════════════════════════════════════════
 
 // Input screen
-$('btn-load').addEventListener('click', () => {
-    if (loadFromString($('input-paste').value)) {
-        state.previewReturnTo = 'input';
-        transitionTo('preview');
-    }
-});
+$('btn-load').addEventListener('click', () => loadFromString($('input-paste').value));
 
 function loadDemo() {
     createDemoEvent();
@@ -82,10 +77,7 @@ $('event-file-input').addEventListener('change', (e) => {
                 await loadDraft((await draftManager.saveDraft(draft)).id);
                 return;
             }
-            if (loadFromString(text)) {
-                state.previewReturnTo = 'input';
-                transitionTo('preview');
-            }
+            await loadFromString(text);
         }).catch(err => {
             $('input-error').textContent = 'Could not read file: ' + friendlyError(err.message);
         });
@@ -164,10 +156,7 @@ $('btn-go-live').addEventListener('click', async () => {
             'Restart in 1 minute', 'Cancel'))) {
             return;
         }
-        state.event = rebaseEventToNow(evt);
-        // Same event with its clock moved: it stays tied to its locked code,
-        // so sharing from here sends the original, never a plain copy.
-        if (state.protectedSource && state.protectedSource.event === evt) state.protectedSource.event = state.event;
+        adoptRestart(rebaseEventToNow(evt));
         state.actionMeta = null; // recompute from the rebased timeline
         renderPreview();
     } else {
@@ -816,14 +805,8 @@ let hashAsk = 0, hashRestore = null;
 window.addEventListener('hashchange', () => {
     const oldHash = lastHash;
     lastHash = location.hash;
-    const open = () => {
-        if (loadFromHash()) {
-            state.previewReturnTo = 'input';
-            transitionTo('preview');
-        }
-    };
     const mode = state.mode;
-    if (mode !== 'live' && mode !== 'practice') { open(); return; }
+    if (mode !== 'live' && mode !== 'practice') { loadFromHash(); return; }
     // Mid-run, only a v1 event link can interrupt (it asks first). Any other
     // hash, an #anchor or an old unprefixed code, is ignored: never swapped in.
     if (!/^#v1[a-z]?_/.test(location.hash)) return;
@@ -840,7 +823,7 @@ window.addEventListener('hashchange', () => {
                 // Stop first, so a broken link shows its error on Input and a
                 // locked one asks for its password with nothing still playing.
                 transitionTo('input');
-                open();
+                loadFromHash();
                 return;
             }
             try { history.replaceState(history.state, '', restore || (location.pathname + location.search)); } catch (e) {}
@@ -900,44 +883,38 @@ Promise.all([packManager.listPacks(), draftManager.listDrafts()])
  * After a reload, put back the event this tab had loaded (see LOADED_KEY) on
  * Preview — never straight into Live. A locked code asks for its password
  * again. A code that no longer parses is dropped with the normal error.
- * Returns true if it navigated to Preview.
+ * Resolves to true if it opened something.
  */
-function restoreLoadedEvent() {
+async function restoreLoadedEvent() {
     const saved = readLoadedCode();
     if (!saved) return false;
-    const stored = saved.code;
-    if (stored === 'demo') {
-        createDemoEvent();
-    } else if (!loadFromString(stored)) {
-        // A locked code has its password prompt up over the input screen
-        // (unlock navigates, cancel drops the key); anything else is dead.
-        if ($('password-overlay').style.display !== 'flex') clearLoadedCode();
-        return false;
+    if (saved.code === 'demo') {
+        loadDemo();
+        return true;
     }
-    state.previewReturnTo = 'input';
-    transitionTo('preview');
-    return true;
+    if (await loadFromString(saved.code)) return true;
+    // A locked code has its password prompt up over the input screen
+    // (unlock navigates, cancel drops the key); anything else is dead.
+    if (state.mode === 'input' && $('password-overlay').style.display !== 'flex') clearLoadedCode();
+    return false;
 }
 
 // On page load. A code this tab loaded under the current hash is newer than
 // the hash itself (see LOADED_KEY), so it skips the hash load.
-if (!readLoadedCode() && loadFromHash()) {
-    state.previewReturnTo = 'input';
-    transitionTo('preview');
-} else if (new URLSearchParams(location.search).has('demo')) {
-    // Arriving from start.html "Use It Now" — go straight to demo
-    createDemoEvent();
-    persistLoadedCode('demo');
-    state.previewReturnTo = 'input';
-    transitionTo('preview');
-    // Clean URL without reload
-    history.replaceState(null, '', location.pathname);
-    lastHash = location.hash;
-} else if (!restoreLoadedEvent()) {
-    // On input screen by default — render draft list + pack hint
-    renderDraftList();
-    updateInputLayout();
-}
+(async function openAtLaunch() {
+    if (!readLoadedCode() && await loadFromHash()) return;
+    if (new URLSearchParams(location.search).has('demo')) {
+        // Arriving from start.html "Use It Now" — go straight to demo
+        loadDemo();
+        // Clean URL without reload
+        history.replaceState(null, '', location.pathname);
+        lastHash = location.hash;
+    } else if (!(await restoreLoadedEvent()) && state.mode === 'input') {
+        // On input screen by default — render draft list + pack hint
+        renderDraftList();
+        updateInputLayout();
+    }
+})();
 
 // @standalone-strip-begin  (build-standalone.py and buildBundledHTML drop
 // everything up to the end marker: a standalone copy has no sw.js beside it)

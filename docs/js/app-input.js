@@ -53,28 +53,23 @@ function codeFromLink(text) {
     return link ? link[1] : text;
 }
 
-function loadFromString(input, navigateOnSuccess) {
+/**
+ * Open pasted or imported text: an event code or link, JSON, or the text
+ * format. Says what is wrong on the input screen, or asks for a password.
+ * @returns {Promise<boolean>} true once it is on screen
+ */
+async function loadFromString(input) {
     const trimmed = codeFromLink(input).trim();
     if (!trimmed) {
         $('input-error').textContent = 'Please paste an event code, JSON, or text-format event.';
         return false;
     }
     try {
-        const embedded = parseEventInput(trimmed);
-        state.event = embeddedEventToEvent(embedded);
-        // Text-format warnings, for the preview notice (never shared or saved)
-        if (embedded.parseWarnings) state.event.parseWarnings = embedded.parseWarnings;
-        persistLoadedCode(trimmed);
-        return true;
+        return await showDecoded(parseEventInput(trimmed), { reloadAs: trimmed });
     } catch (e) {
         if (e.message === 'ENCRYPTED_EVENT') {
             showPasswordPrompt(e.data, (embedded, code) => {
-                setProtectedEvent(embedded, code);
-                persistLoadedCode(trimmed);
-                if (navigateOnSuccess !== false) {
-                    state.previewReturnTo = 'input';
-                    transitionTo('preview');
-                }
+                showDecoded(embedded, { lockedCode: code, reloadAs: trimmed });
             }, () => {
                 $('input-error').textContent = '';
                 clearLoadedCode(); // also ends a reload-restore the person backed out of
@@ -86,17 +81,15 @@ function loadFromString(input, navigateOnSuccess) {
     }
 }
 
-function loadFromHash() {
+/** Open the event code in this page's own address. Resolves like loadFromString. */
+async function loadFromHash() {
     const hash = location.hash.substring(1); // strip '#'
     if (!hash) return false;
 
     // Encrypted hash — show password prompt, handle async
     if (isEncryptedCode(hash)) {
         showPasswordPrompt(hash, (embedded, code) => {
-            setProtectedEvent(embedded, code);
-            clearLoadedCode(); // the URL carries this one
-            state.previewReturnTo = 'input';
-            transitionTo('preview');
+            showDecoded(embedded, { lockedCode: code });
         }, () => {
             // User cancelled — stay on input screen
         });
@@ -104,10 +97,7 @@ function loadFromHash() {
     }
 
     try {
-        const embedded = parseEventInput(hash);
-        state.event = embeddedEventToEvent(embedded);
-        clearLoadedCode(); // the URL carries this one
-        return true;
+        return await showDecoded(parseEventInput(hash));
     } catch (e) {
         // A broken event link says so; ordinary #anchors stay quiet. (In live
         // or practice the hashchange handler has already asked to stop.)
@@ -198,7 +188,7 @@ function createDemoEvent() {
         },
     };
 
-    state.event = embeddedEventToEvent(validateLocalEvent(embedded));
+    adoptCode(unsignedCopy(validateLocalEvent(embedded), 'demo'));
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -271,16 +261,10 @@ function closeQRScanner() {
 // ═══════════════════════════════════════════════════════════════════════════
 
 /**
- * Make an unlocked protected event the current event and remember the locked
- * code it came from. Sharing it on then sends that same code (see
- * getShareEncoded) instead of a plain one. The password itself is not kept.
+ * onSuccess(embedded, encryptedData) gets the locked code back with the event:
+ * sharing it on sends that same code (see getShareEncoded) instead of a plain
+ * one. The password itself is not kept.
  */
-function setProtectedEvent(embedded, code) {
-    state.event = embeddedEventToEvent(embedded);
-    state.protectedSource = { event: state.event, code };
-}
-
-/** onSuccess(embedded, encryptedData) gets the locked code back with the event. */
 function showPasswordPrompt(encryptedData, onSuccess, onCancel) {
     const overlay = $('password-overlay');
     const input = $('pwd-input');
@@ -454,10 +438,7 @@ function handleQRResult(data) {
     if (isEncryptedCode(code)) {
         closeQRScanner();
         showPasswordPrompt(code, (embedded, lockedCode) => {
-            setProtectedEvent(embedded, lockedCode);
-            persistLoadedCode(code);
-            state.previewReturnTo = 'input';
-            transitionTo('preview');
+            showDecoded(embedded, { lockedCode, reloadAs: code });
         }, () => {
             // User cancelled — stay on input screen
         });
@@ -466,11 +447,8 @@ function handleQRResult(data) {
 
     try {
         const embedded = parseEventInput(code);
-        state.event = embeddedEventToEvent(embedded);
-        persistLoadedCode(code);
         closeQRScanner();
-        state.previewReturnTo = 'input';
-        transitionTo('preview');
+        showDecoded(embedded, { reloadAs: code });
     } catch {
         // Mid-beam, a stray non-beam QR shouldn't clobber the progress line
         if (state.beamDecoder) return;

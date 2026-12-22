@@ -301,8 +301,12 @@ async function getShareEncoded() {
     // An event this phone unlocked travels on as the identical locked code.
     // Checked first: it wins over a password box left ticked from an earlier
     // editor session, which belongs to a different event.
-    if (isUnlockedProtectedEvent()) return state.protectedSource.code;
-    const plain = encodeEvent(state.event);
+    if (isUnlockedProtectedEvent()) return state.codeSource.lockedCode;
+    // A code that carries a signature is passed on as the exact text it came
+    // in: writing it again would drop the signature.
+    const code = currentCode();
+    const exact = code && code.opened.state !== 'unsigned' ? code.opened.text : null;
+    const plain = exact ? encodeText(exact) : encodeEvent(state.event);
     if (!state.sharePassword) return plain;
     // Locking takes a noticeable moment and gives a different code each time,
     // so one event + password is locked once: the QR, the link and the file
@@ -310,20 +314,21 @@ async function getShareEncoded() {
     const password = state.sharePassword;
     const cached = state.shareCache;
     if (cached && cached.plain === plain && cached.password === password) return cached.promise;
-    const entry = { plain, password, promise: encodeEventEncrypted(state.event, password) };
+    const locking = exact ? encodeTextEncrypted(exact, password) : encodeEventEncrypted(state.event, password);
+    const entry = { plain, password, promise: locking };
     state.shareCache = entry;
     entry.promise.catch(() => { if (state.shareCache === entry) state.shareCache = null; });
     return entry.promise;
 }
 
 /**
- * True while the current event is the very object setProtectedEvent() made
- * (or its restarted copy). An event built in the editor is always a new
- * object, so it never matches: it is protected only if its author ticks the
- * password box on the review step.
+ * True while the current event came from a locked code (or is the restarted
+ * copy of one). An event built in the editor never does: it is protected only
+ * if its author ticks the password box on the review step.
  */
 function isUnlockedProtectedEvent() {
-    return !!(state.event && state.protectedSource && state.protectedSource.event === state.event);
+    const code = currentCode();
+    return !!(code && code.lockedCode);
 }
 
 /** True when what the share buttons send right now is password-protected. */
