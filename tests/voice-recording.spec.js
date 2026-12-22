@@ -42,6 +42,8 @@ async function waitForScreen(page, screenId) {
  */
 async function addMediaStub(page, { deny = false } = {}) {
     await page.addInitScript((shouldDeny) => {
+        // The one-time "save a copy" offer has its own spec (pack-import-ui)
+        localStorage.setItem('conductor-voice-copy-offered', '1');
         function buildTestWav() {
             const sampleRate = 24000;
             const samples = Math.floor(sampleRate * 0.5);

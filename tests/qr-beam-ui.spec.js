@@ -59,13 +59,24 @@ function noiseBytes(len, seed) {
     return out;
 }
 
+/** Noise behind a real WAV header (8 kHz 16-bit mono), so the cue decodes. */
+function noiseWav(len, seed) {
+    const out = noiseBytes(len, seed);
+    const head = Buffer.alloc(44);
+    head.write('RIFF', 0); head.writeUInt32LE(len - 8, 4); head.write('WAVEfmt ', 8); head.writeUInt32LE(16, 16);
+    head.writeUInt16LE(1, 20); head.writeUInt16LE(1, 22); head.writeUInt32LE(8000, 24); head.writeUInt32LE(16000, 28);
+    head.writeUInt16LE(2, 32); head.writeUInt16LE(16, 34); head.write('data', 36); head.writeUInt32LE(len - 44, 40);
+    out.set(head);
+    return out;
+}
+
 /** Minimal valid pack zip: manifest.json + one "wav" cue of noise bytes. */
 function buildTestPackZip({ id = 'beam-test-pack', name = 'Beam Test Pack', audioLen = 4096, seed = 42 } = {}) {
     const enc = new TextEncoder();
     const manifest = { id, name, version: '1.0.0', cues: { hello: 'voices/hello.wav' } };
     const files = [
         { name: 'manifest.json', data: enc.encode(JSON.stringify(manifest)) },
-        { name: 'voices/hello.wav', data: noiseBytes(audioLen, seed) },
+        { name: 'voices/hello.wav', data: noiseWav(audioLen, seed) },
     ];
 
     const parts = [];
