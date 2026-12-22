@@ -295,6 +295,7 @@ function editorFromDraft(saved) {
     return {
         timeWindowSeconds: Number(draft.timeWindowSeconds) > 0 ? Number(draft.timeWindowSeconds) : null,
         draftId: draft.id,
+        savedAt: draft.lastModified || null,
         title: draft.title || '',
         description: draft.description || '',
         startDateTime: draft.startDateTime || '',
@@ -353,20 +354,39 @@ function draftContent(draft) {
 function saveDraftFromEditor() {
     const editor = state.editor;
     const draft = collectDraftFromEditor();
+    const draftIdThen = editor.draftId;
     // One at a time, so two quick saves of a new event cannot make two drafts,
     // and a slow one cannot give its id to the next event being edited.
     const write = async () => {
         draft.id = editor.draftId || null;
+        // The save before this one had to become a copy: go on with its title
+        if (draftIdThen && draftIdThen !== draft.id) draft.title = editor.title;
         // As they are now: sharing may have signed it while this save waited
         Object.assign(draft, eventFields(editor));
         if (editor.signing !== 'old') draft.signing = editor.signing;
-        const saved = await draftManager.saveDraft(draft);
+        const saved = await draftManager.saveDraft(draft, editor.savedAt);
         editor.draftId = saved.id;
+        editor.savedAt = saved.lastModified;
         showDraftSavedIndicator();
+        if (draft.id && saved.id !== draft.id) {
+            Object.assign(editor, eventFields(saved), { title: saved.title });
+            if (state.editor === editor) $('ed-title').value = saved.title;
+            showNotice('This script was changed in another tab, so this version is saved as its own script: “' + saved.title + '”.');
+        }
         return saved;
     };
     editor.saving = (editor.saving || Promise.resolve()).then(write, write);
+    editor.saving.catch(draftNotSaved);
     return editor.saving;
+}
+
+/** Say that a draft could not be stored, whatever screen is up. */
+function draftNotSaved(e) {
+    const why = (e && e.name === 'QuotaExceededError')
+        ? 'Storage full — delete a resource pack or an old draft.'
+        : 'Could not save draft.';
+    showDraftSavedIndicator(why);
+    showNotice(why);
 }
 
 function showDraftSavedIndicator(errorMsg) {

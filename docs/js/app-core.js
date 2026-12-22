@@ -181,6 +181,15 @@ function askConfirm(message, yesLabel = 'OK', noLabel = 'Cancel', focusNo = fals
     });
 }
 
+let _noticeTimer = null;
+/** Say something that happened, over any screen, for a while. Asks nothing. */
+function showNotice(message) {
+    const el = $('app-notice');
+    el.textContent = message;
+    clearTimeout(_noticeTimer);
+    _noticeTimer = setTimeout(() => { el.textContent = ''; }, 12000);
+}
+
 let _focusTrapCleanup = null;
 
 function trapFocus(overlayEl) {

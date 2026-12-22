@@ -89,6 +89,12 @@ function parseDraftFile(text) {
     return validateDraft(rest).draft;
 }
 
+/** What a copy of a draft changes: its title, and what only signed copies have. */
+function draftAsCopy(draft) {
+    const title = String(draft.title || 'Untitled');
+    return { title: title.slice(0, 73) + ' (copy)', scriptId: null, revision: null, signedStart: null };
+}
+
 // ─── Draft Manager ──────────────────────────────────────────────────────────
 
 /**
@@ -141,13 +147,17 @@ function createDraftManager() {
     /**
      * Save (upsert) a draft. Generates id if missing, sets lastModified.
      * @param {Object} draft
+     * @param {string|null} [seen] - the stored lastModified this draft was made
+     *     from. If the stored copy has been saved since (in another tab), it is
+     *     left alone and this one becomes a separate script: "(copy)" after the
+     *     title, in the same event, with no signed copies of its own yet.
      * @returns {Promise<Object>} The saved draft with id, createdAt, lastModified
      */
-    async function saveDraft(draft) {
+    async function saveDraft(draft, seen = null) {
         const database = await ensureDB();
         const now = new Date().toISOString();
 
-        const toSave = Object.assign({}, draft);
+        let toSave = Object.assign({}, draft);
         if (!toSave.id) {
             toSave.id = generateId();
             toSave.createdAt = now;
@@ -162,7 +172,14 @@ function createDraftManager() {
             tx.oncomplete = () => resolve(toSave);
             // "abort", not "error": a full disk may only fire the first
             tx.onabort = () => reject(tx.error || new Error('Could not save on this phone'));
-            tx.objectStore(DRAFT_STORE).put(toSave);
+            const store = tx.objectStore(DRAFT_STORE);
+            const read = store.get(toSave.id);
+            read.onsuccess = () => {
+                if (seen && read.result && read.result.lastModified !== seen) {
+                    toSave = { ...toSave, ...draftAsCopy(toSave), id: generateId(), createdAt: now };
+                }
+                store.put(toSave);
+            };
         });
     }
 

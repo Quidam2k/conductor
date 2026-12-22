@@ -215,7 +215,7 @@ async function updateDraft(holder, fields, alsoIf = () => false) {
     if (holder.saving) await holder.saving.catch(() => {});
     const id = holder.draftId || holder.id;
     await draftManager.updateDrafts(d => (d.id === id || alsoIf(d)) ? fields : null)
-        .catch(e => console.warn('Draft not updated:', e));
+        .catch(draftNotSaved);
 }
 
 // ─── Questions before sharing ───────────────────────────────────────────────
@@ -634,7 +634,7 @@ async function settleClaims(saved) {
         note = 'This script is part of “' + info.name + '”.'
             + (taken ? ' The one it was exported from is still on this phone, so this is a separate script.' : '');
     }
-    await draftManager.saveDraft(saved);
+    saved.lastModified = (await draftManager.saveDraft(saved)).lastModified;
     return note;
 }
 
@@ -643,7 +643,7 @@ $('draft-list').addEventListener('click', async (e) => {
     const button = e.target.closest('.draft-copy-btn, .draft-add-btn');
     if (!button) return;
     const id = button.dataset.draftId;
-    if (button.classList.contains('draft-copy-btn')) { copyDraft(id); return; }
+    if (button.classList.contains('draft-copy-btn')) { copyDraft(id).catch(draftNotSaved); return; }
     const draft = await draftManager.getDraft(id);
     if (draft) addScriptTo(draft);
 });

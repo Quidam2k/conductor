@@ -1162,6 +1162,15 @@
         }
         .audio-debug-row:active { color: var(--accent-blue); border-color: var(--accent-blue); }
 
+        /* Notice over any screen. Taps go through it to what is underneath. */
+        .app-notice {
+            position: fixed; left: 12px; right: 12px; bottom: 16px; z-index: 250;
+            padding: 12px 14px; border-radius: var(--radius-sm); border: 1px solid var(--accent-gold);
+            background: var(--bg-elevated); color: var(--text); font-size: 16px; line-height: 1.4;
+            pointer-events: none;
+        }
+        .app-notice:empty { padding: 0; border: none; }
+
         /* Swallowed-exception banner — sits above every screen. */
         #js-error-banner {
             position: fixed; top: 0; left: 0; right: 0; z-index: 200;
@@ -2054,6 +2063,8 @@
         <div id="batch-error-msg" style="color:var(--accent-red); font-size:16px; margin-top:16px; display:none;"></div>
     </div>
 </div>
+
+<div id="app-notice" class="app-notice" role="status"></div>
 
 <!-- Swallowed-exception banner. Fixed and screen-independent: the errors it
      reports can fire before any screen is active. -->

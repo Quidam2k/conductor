@@ -22,6 +22,7 @@ function resetEditorState() {
         editingIndex: -1,
         expandedIndex: -1,
         draftId: null,
+        savedAt: null,          // lastModified of the draft as this tab last knew it
         repeatUntil: '',        // "YYYY-MM-DDTHH:MM" local, '' = no time bound
         repeatCount: null,      // total cycles incl. first, null = no count bound
         codaGapSeconds: null,

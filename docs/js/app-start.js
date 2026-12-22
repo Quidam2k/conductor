@@ -325,11 +325,7 @@ $('btn-ed-back1').addEventListener('click', () => {
 
 // Editor — Save Draft
 $('btn-save-draft').addEventListener('click', () => {
-    saveDraftFromEditor().catch((e) => {
-        showDraftSavedIndicator((e && e.name === 'QuotaExceededError')
-            ? 'Storage full — delete a resource pack or an old draft.'
-            : 'Could not save draft.');
-    });
+    saveDraftFromEditor().catch(() => {});
 });
 
 // Drafts — click delegation for load/delete
