@@ -850,7 +850,7 @@ async function loadBackup() {
 async function deleteEventKey(key) {
     const info = await eventKeys.get(key);
     if (!info || !(await askConfirm('Delete the key for “' + info.name + '”? This phone can then no longer sign for that event. '
-        + 'Only a locked backup brings the badge back.', 'Delete the key', 'Keep it', true))) return false;
+        + 'Only a locked backup brings the badge back. The event’s drafts stay on this phone, and they still name the event’s key.', 'Delete the key', 'Keep it', true))) return false;
     await eventKeys.remove(key);
     return true;
 }

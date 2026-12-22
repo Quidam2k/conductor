@@ -934,7 +934,10 @@ async function restoreLoadedEvent() {
 
 // Forget joined events and event keys that are past their time.
 joined.purge();
-eventKeys.purge().catch(() => {}); // no storage: there are no keys either
+const purgeKeys = () => eventKeys.purge().catch(() => {}); // no storage: there are no keys either
+purgeKeys();
+// A page left open for days starts only once
+document.addEventListener('visibilitychange', () => { if (!document.hidden) purgeKeys(); });
 
 // On page load. A code this tab loaded under the current hash is newer than
 // the hash itself (see LOADED_KEY), so it skips the hash load.

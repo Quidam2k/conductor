@@ -374,6 +374,7 @@ test('a key can be kept longer, and deleted', async ({ page }) => {
     expect((await h.keysHere(page))[0]).toMatchObject({ keep: true, expiresAt: null });
 
     await page.click('#btn-ek-delete');
+    await expect(page.locator('#app-confirm-msg')).toContainText('The event’s drafts stay on this phone');
     await page.click('#app-confirm-no');
     expect(await h.keysHere(page)).toHaveLength(1);
     await page.click('#btn-ek-delete');
@@ -403,6 +404,38 @@ test('an imported draft without its key starts a new event, and says so', async 
     expect(again.state).toBe('signed');
     expect(again.key).not.toBe(first.key);
     await phone.context().close();
+});
+
+test('an expired key goes when the page is looked at again, not only at the next start', async ({ page }) => {
+    await h.newScript(page, { title: 'Left open' });
+    await h.copyCode(page);
+    // The records as stored: list() leaves expired ones out by itself
+    const stored = () => page.evaluate(async () => {
+        const db = await openKeyDB();
+        const rows = await new Promise(r => { const q = db.transaction('keys').objectStore('keys').getAll(); q.onsuccess = () => r(q.result); });
+        db.close();
+        return rows.length;
+    });
+    const look = () => page.evaluate(() => { document.dispatchEvent(new Event('visibilitychange')); });
+    await look();
+    await page.waitForTimeout(200);
+    expect(await stored()).toBe(1);
+    await page.evaluate(() => { const real = Date.now; Date.now = () => real() + 9 * 86400000; });
+    expect(await stored()).toBe(1);
+    await look();
+    await expect.poll(stored).toBe(0);
+});
+
+test('a draft with an unknown signing setting counts as one from before signing', async ({ page }) => {
+    await importDraft(page, JSON.stringify({
+        title: 'Odd one', startDateTime: h.localTime(60), timezone: 'UTC', signing: 'yes', actions: [{ offsetSeconds: 0, action: 'Go' }],
+    }));
+    await h.onScreen(page, 'screen-editor-info');
+    await h.nextToReview(page);
+    await expect(page.locator('#review-event .ev-line')).toHaveText('Not signed. This script was made before Conductor signed scripts.');
+    await expect(h.unsignedBox(page)).toBeChecked();
+    await h.unsignedBox(page).uncheck();
+    await expect(page.locator('#review-event .ev-line')).toContainText('Sharing signs this script.');
 });
 
 test('a draft imported beside its original becomes a separate script', async ({ page }) => {
