@@ -6,15 +6,21 @@ const MB = 1024 * 1024;
 const text = (v) => Buffer.from(typeof v === 'string' ? v : JSON.stringify(v));
 
 /**
- * Zip builder that can lie. file: { name, data, deflate, declared }
+ * Zip builder that can lie. file: { name, data, deflate, declared, packed, sharesWith }
  * declared = the uncompressed size written in the headers.
+ * packed = the deflated bytes to use as they are.
+ * sharesWith = name of an earlier file: point at its bytes, store none.
  */
 function buildZip(files) {
     const locals = [], centrals = [];
+    const placed = new Map();
     let offset = 0;
     for (const f of files) {
         const name = Buffer.from(f.name);
-        const body = f.deflate ? zlib.deflateRawSync(f.data) : f.data;
+        const twin = f.sharesWith && placed.get(f.sharesWith);
+        const body = twin ? twin.body : f.packed || (f.deflate ? zlib.deflateRawSync(f.data) : f.data);
+        const at = twin ? twin.at : offset;
+        placed.set(f.name, { body, at });
         const declared = f.declared === undefined ? f.data.length : f.declared;
         const lh = Buffer.alloc(30);
         lh.writeUInt32LE(0x04034b50, 0);
@@ -28,9 +34,10 @@ function buildZip(files) {
         ce.writeUInt32LE(body.length, 20);
         ce.writeUInt32LE(declared, 24);
         ce.writeUInt16LE(name.length, 28);
-        ce.writeUInt32LE(offset, 42);
-        locals.push(lh, name, body);
+        ce.writeUInt32LE(at, 42);
         centrals.push(ce, name);
+        if (twin) continue;
+        locals.push(lh, name, body);
         offset += 30 + name.length + body.length;
     }
     const cd = Buffer.concat(centrals);
@@ -43,8 +50,15 @@ function buildZip(files) {
     return Buffer.concat([...locals, cd, eocd]).toString('base64');
 }
 
+/** Deflate data that is `size` bytes long in the zip and unpacks to one byte. */
+function paddedByte(size) {
+    const empties = Buffer.alloc(size - size % 5); // stored blocks of length 0
+    for (let i = 0; i < empties.length; i += 5) empties.writeUInt16LE(0xffff, i + 3);
+    return Buffer.concat([empties, Buffer.from([1, 1, 0, 0xfe, 0xff, 65])]);
+}
+
 const CUE = { name: 'a.mp3', data: Buffer.alloc(500, 7) };
 const manifestOf = (extra) => ({ id: 'probe', name: 'Probe', version: '1.0.0', cues: { a: 'a.mp3' }, ...extra });
 const packOf = (manifest, ...files) => buildZip([{ name: 'manifest.json', data: text(manifest) }, ...files]);
 
-module.exports = { MB, text, buildZip, CUE, manifestOf, packOf };
+module.exports = { MB, text, buildZip, paddedByte, CUE, manifestOf, packOf };
