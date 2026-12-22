@@ -479,17 +479,25 @@ function createAudioService() {
 
     /**
      * The words each spoken line says — one source of truth for the robot voice
-     * (prepare + schedule + live) and the phone-speech fallback.
+     * (prepare + schedule + live) and the phone-speech fallback. The event's
+     * leadIn / leadInAlone arrive in eventDefaults.
      */
-    function noticeLineText(action, groupTexts) {
+    function noticeLineText(action, groupTexts, eventDefaults = {}) {
+        const lead = cleanLeadIn(eventDefaults.leadIn) || DEFAULT_LEAD_IN;
+        if (eventDefaults.leadInAlone === true) return lead;
         if (groupTexts && groupTexts.length >= 2) {
             const parts = groupTexts.map(t => String(t).toLowerCase());
-            return 'Get ready to ' + parts.slice(0, -1).join(', ') + ' and ' + parts[parts.length - 1];
+            return lead + ' ' + parts.slice(0, -1).join(', ') + ' and ' + parts[parts.length - 1];
         }
-        return 'Get ready to ' + String(action.fallbackText || action.action || '').toLowerCase();
+        return lead + ' ' + String(action.fallbackText || action.action || '').toLowerCase();
     }
-    /** Late-join stand-in when the full "Get ready to…" can't fit before the trigger. */
-    const SHORT_NOTICE_TEXT = 'Get ready';
+    /**
+     * Late-join stand-in when the full notice can't fit before the trigger. A
+     * custom lead-in is already the short form.
+     */
+    function shortNoticeText(eventDefaults = {}) {
+        return cleanLeadIn(eventDefaults.leadIn) || 'Get ready';
+    }
     function triggerLineText(action) {
         return (action.action || 'Go') + '!';
     }
@@ -531,7 +539,7 @@ function createAudioService() {
 
     /**
      * Every robot line an event could need: the trigger (or clip) line of each
-     * action without a recorded clip, and the "Get ready to…" notice of each
+     * action without a recorded clip, and the spoken notice of each
      * group-leading action. Notices are listed even when a recorded stitched
      * prep exists, so the unbaked fallback path can still use the robot.
      * @param {TimelineAction[]} timeline
@@ -557,11 +565,11 @@ function createAudioService() {
             const groupStartFlag = meta ? meta.groupStartFlag : true;
             const noticeSeconds = action.noticeSeconds ?? defaultNoticeSeconds;
             if (groupStartFlag && noticeSeconds > 0 && action.announceActionName) {
-                lines.push({ style: 'notice', text: noticeLineText(action, meta ? meta.groupTexts : null) });
+                lines.push({ style: 'notice', text: noticeLineText(action, meta ? meta.groupTexts : null, eventDefaults) });
             }
         }
         // A late joiner may only have room for the short line (computeCueSchedule).
-        if (lines.some(l => l.style === 'notice')) lines.push({ style: 'notice', text: SHORT_NOTICE_TEXT });
+        if (lines.some(l => l.style === 'notice')) lines.push({ style: 'notice', text: shortNoticeText(eventDefaults) });
         return lines;
     }
 
@@ -586,7 +594,8 @@ function createAudioService() {
      *     every action as an isolated group leader with an infinite prev-gap.
      * @param {number} startMs - epoch ms of the moment the baked track starts
      *     (offsets are measured from here; cues already in the past are dropped)
-     * @param {Object} [eventDefaults={}] - { defaultCountdown, defaultCountdownSeconds }
+     * @param {Object} [eventDefaults={}] - { defaultCountdown, defaultCountdownSeconds,
+     *     defaultMode, leadIn, leadInAlone }
      * @param {function(string, string): boolean} [hasCue=null] - (packId, cueId) →
      *     true if a decoded buffer exists. Gates pack cues exactly as the live
      *     resolver does: present → bake the clip; absent → live speaks TTS, so
@@ -674,13 +683,16 @@ function createAudioService() {
             // members with missing clips are skipped. Otherwise the robot
             // voice's "Get ready to…" line is baked instead (same early-start
             // rule); with no robot buffer either, nothing is baked and the live
-            // path speaks it (screen-on only).
+            // path speaks it (screen-on only). With leadInAlone the recorded
+            // lead plays by itself, so it needs no member clip.
+            const leadInAlone = eventDefaults.leadInAlone === true;
             const wantNotice = !isClip && groupStartFlag && noticeSeconds > 0 && action.announceActionName;
             const triggerSec = (triggerMs - startMs) / 1000;
             let stitched = false;
             if (wantNotice && getDurationSec && action.pack &&
                 hasCue && hasCue(action.pack, 'prep-lead')) {
-                const members = (meta && meta.groupMembers) ? meta.groupMembers : [action];
+                const members = leadInAlone ? []
+                    : (meta && meta.groupMembers) ? meta.groupMembers : [action];
                 const clips = [{ packId: action.pack, cueId: 'prep-lead' }];
                 for (const m of members) {
                     const mCue = effectiveCue(m, hasCue);
@@ -688,7 +700,7 @@ function createAudioService() {
                         clips.push({ packId: m.pack, cueId: mCue });
                     }
                 }
-                if (clips.length >= 2) {
+                if (leadInAlone || clips.length >= 2) {
                     const durs = clips.map(c => getDurationSec(c.packId, c.cueId) || 0);
                     const seqDur = durs.reduce((a, b) => a + b, 0)
                         + PREP_STITCH_GAP_SEC * (clips.length - 1);
@@ -714,7 +726,8 @@ function createAudioService() {
                 }
             }
             if (wantNotice && !stitched && hasCue) {
-                const robotId = robotCue('notice', noticeLineText(action, meta ? meta.groupTexts : null));
+                const robotId = robotCue('notice',
+                    noticeLineText(action, meta ? meta.groupTexts : null, eventDefaults));
                 if (robotId && hasCue(ROBOT_PACK_ID, robotId)) {
                     const dur = robotDur(robotId);
                     const latest = triggerSec - 0.2 - dur; // last start that still finishes before the trigger
@@ -729,9 +742,9 @@ function createAudioService() {
                     if (at < 0 && latest >= 0) at = 0;
                     let lineId = robotId;
                     if (at < 0 && triggerSec >= 0) {
-                        // Too late for the full line: a bare "Get ready" if it
+                        // Too late for the full line: the short stand-in if it
                         // fits, else log the drop so it is not silent.
-                        const shortId = robotCue('notice', SHORT_NOTICE_TEXT);
+                        const shortId = robotCue('notice', shortNoticeText(eventDefaults));
                         const shortLatest = triggerSec - 0.2 - robotDur(shortId);
                         if (shortId && hasCue(ROBOT_PACK_ID, shortId) && shortLatest >= 0) {
                             lineId = shortId;
@@ -769,9 +782,11 @@ function createAudioService() {
      * @param {number|null} [eventDefaults.defaultCountdownSeconds] - Default countdown duration
      * @param {boolean|null} [eventDefaults.defaultCountdown] - Whether countdown is on by default
      * @param {string|null} [eventDefaults.defaultHapticMode] - 'action', 'countdown', or 'off'
+     * @param {string|null} [eventDefaults.leadIn] - Custom spoken warning; null = "Get ready to"
+     * @param {boolean} [eventDefaults.leadInAlone] - Say the warning without the step's name
      * @param {number} [gapToNext=Infinity] - Milliseconds until the next action. Unused since
      *     v39 — kept in the signature for compatibility with existing callers.
-     * @param {boolean} [groupStartFlag=true] - False suppresses the "Get ready to" prep for cues
+     * @param {boolean} [groupStartFlag=true] - False suppresses the spoken prep for cues
      *     mid-group (rapid-sequence grouping by adjacent gaps).
      * @param {number} [gapFromPrevMs=Infinity] - Milliseconds since the previous action's trigger.
      *     Used to cap countdown beeps so they don't overlap with the previous cue.
@@ -830,15 +845,17 @@ function createAudioService() {
                 // existence-only there, so this reports and plays nothing.
                 // Screen-on and locked stay identical, which is the invariant
                 // that kept the robot-prep bug hidden when it broke.
-                if (bakedActive && action.pack &&
+                // Screen-on the lead can't be stitched to the step names, so the
+                // recording plays live only when it is the whole notice.
+                if ((bakedActive || eventDefaults.leadInAlone === true) && action.pack &&
                     playPackCue('prep-lead', action.pack, speedMultiplier)) {
                     noticeResult = `notice-pack: "${action.cue || 'random'}"`;
                 } else {
-                    // No recorded prep: the robot voice reads "Get ready to …"
+                    // No recorded prep: the robot voice reads the notice line
                     // (a 2+ cue group names every cue, uncapped). Under bake the
                     // robot line is already in the track. Phone speech only if
                     // there is no robot buffer.
-                    const noticeText = noticeLineText(action, groupTexts);
+                    const noticeText = noticeLineText(action, groupTexts, eventDefaults);
                     if (playRobotLine('notice', noticeText, speedMultiplier)) {
                         noticeResult = `notice-robot: "${noticeText}"`;
                     } else {

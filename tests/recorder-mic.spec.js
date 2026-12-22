@@ -133,17 +133,74 @@ for (const when of ['after', 'before']) {
     });
 }
 
-test('stop resolves even if a stopped recorder never fires its stop event', async ({ page }) => {
+for (const state of ['recording', 'inactive']) {
+    test(`stop settles when the stop event never fires (recorder ${state})`, async ({ page }) => {
+        const r = await run(page, `
+            const started = outcome(rec.start());
+            mic.grant(0);
+            await started;
+            const recorder = mic.recorders[0];
+            recorder.stop = function () { this.state = 'inactive'; };
+            recorder.state = '${state}';
+            const stopped = await outcome(rec.stop());
+            return { stopped, live: mic.live(), state: rec.getState() };
+        `);
+        expect(r).toEqual({ stopped: 'blob:0', live: 0, state: 'idle' });
+    });
+}
+
+test('a second recording block does not take over the first one\'s take', async ({ page }) => {
     const r = await run(page, `
+        const other = createVoiceRecorder();
+        let replaced = 0;
+        rec.onReplaced = () => replaced++;
+        const first = outcome(rec.start());
+        mic.grant(0);
+        await first;
+        const second = outcome(other.start());
+        mic.grant(1);
+        await second;
+        rec.cancel();
+        const firstStop = await outcome(rec.stop());
+        const states = [rec.getState(), other.getState()];
+        const secondStop = await outcome(other.stop());
+        return { replaced, firstStop, states, secondStop, live: mic.live() };
+    `);
+    expect(r).toEqual({
+        replaced: 1, firstStop: 'AbortError', states: ['idle', 'recording'], secondStop: 'blob:3', live: 0,
+    });
+});
+
+test('releaseMicrophone ends whichever block is recording', async ({ page }) => {
+    const r = await run(page, `
+        let replaced = 0;
+        rec.onReplaced = () => replaced++;
         const started = outcome(rec.start());
         mic.grant(0);
         await started;
-        mic.recorders[0].state = 'inactive';
-        const stopped = await outcome(rec.stop());
-        return { stopped, live: mic.live(), state: rec.getState() };
+        releaseMicrophone();
+        releaseMicrophone();
+        return { replaced, live: mic.live(), state: rec.getState() };
     `);
-    expect(r).toEqual({ stopped: 'blob:0', live: 0, state: 'idle' });
+    expect(r).toEqual({ replaced: 1, live: 0, state: 'idle' });
 });
+
+for (const captured of [true, false]) {
+    test(`a recorder error ${captured ? 'keeps the audio already captured' : 'with no audio is reported'}`, async ({ page }) => {
+        const r = await run(page, `
+            const started = outcome(rec.start());
+            mic.grant(0);
+            await started;
+            const recorder = mic.recorders[0];
+            recorder.onerror({});
+            recorder.state = 'inactive';
+            ${captured ? "recorder.ondataavailable({ data: new Blob(['abc']) }); recorder.onstop();" : ''}
+            const stopped = await outcome(rec.stop());
+            return { stopped, live: mic.live(), state: rec.getState() };
+        `);
+        expect(r).toEqual({ stopped: captured ? 'blob:3' : 'UnknownError', live: 0, state: 'idle' });
+    });
+}
 
 test('cancel during stop settles the waiting stop', async ({ page }) => {
     const r = await run(page, `
