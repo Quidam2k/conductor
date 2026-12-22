@@ -206,6 +206,33 @@ test('a locked backup carries on signing on another phone', async ({ page, brows
     await phone.context().close();
 });
 
+test('"Last backup" counts only a file that was saved or handed over', async ({ page }) => {
+    await h.newScript(page, { title: 'Backed up' });
+    await h.copyCode(page);
+    await expect(page.locator('#review-event .ev-backup-note')).toHaveText('Your browser may delete this key. Save a backup to keep the badge.');
+    const last = page.locator('#ek-backed-up');
+    const make = async () => {
+        await page.locator('#review-event .ev-backup').click();
+        await expect(page.locator('#ek-passphrase')).toHaveText(/^\w{4}-/, { timeout: 20000 });
+    };
+    await make(); // and close without saving
+    await page.click('#btn-ek-done');
+    await page.locator('#review-event .ev-key').click();
+    await expect(last).toHaveText('No backup yet.');
+    await page.click('#btn-ek-done');
+
+    await page.evaluate(() => {
+        window.__share = navigator.share;
+        Object.defineProperty(navigator, 'share', { value: async () => { throw new DOMException('closed', 'AbortError'); }, configurable: true });
+    });
+    await make();
+    await page.click('#btn-ek-save-file'); // the share sheet is closed again
+    await expect(last).toHaveText('No backup yet.');
+    await page.evaluate(() => Object.defineProperty(navigator, 'share', { value: window.__share, configurable: true }));
+    await page.click('#btn-ek-save-file');
+    await expect(last).toHaveText(/^Last backup: /);
+});
+
 test('after opening the other organizer\'s code, the next copy is newer than theirs', async ({ page, browser }) => {
     test.setTimeout(60000);
     await h.newScript(page, { title: 'Shared work' });

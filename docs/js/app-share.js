@@ -478,14 +478,17 @@ async function buildBundledHTML(encoded) {
     return html;
 }
 
-/** Offer a file to the share sheet, or download it. True if it was downloaded. */
+/**
+ * Offer a file to the share sheet, or download it.
+ * @returns {Promise<'shared'|'cancelled'|'downloaded'>}
+ */
 async function shareOrDownload(file) {
     if (navigator.canShare && navigator.canShare({ files: [file] })) {
         try {
             await navigator.share({ files: [file] });
-            return false;
+            return 'shared';
         } catch (e) {
-            if (e.name === 'AbortError') return false; // closed the share sheet
+            if (e.name === 'AbortError') return 'cancelled'; // closed the share sheet
             // Refused, e.g. preparing the file outlasted the tap: download it
         }
     }
@@ -496,7 +499,7 @@ async function shareOrDownload(file) {
     a.click();
     document.body.removeChild(a);
     URL.revokeObjectURL(a.href);
-    return true;
+    return 'downloaded';
 }
 
 async function shareVoicePackZip(triggerBtn) {
@@ -505,7 +508,7 @@ async function shareVoicePackZip(triggerBtn) {
     try {
         const zipBuffer = await packManager.exportSyntheticPackZip();
         const file = new File([zipBuffer], 'my-voice-pack.zip', { type: 'application/zip' });
-        if (await shareOrDownload(file)) showShareFeedback('Download started!');
+        if (await shareOrDownload(file) === 'downloaded') showShareFeedback('Download started!');
     } catch (e) {
         showShareFeedback('Share failed — ' + (e.message || 'could not export pack.'));
     } finally {

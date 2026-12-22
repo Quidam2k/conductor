@@ -1153,8 +1153,12 @@ function createEventKeys() {
             createdAt: record.createdAt, scripts: record.scripts,
         });
         const text = KEY_FILE_PREFIX + await lockBytes(new TextEncoder().encode(inside), tidyPassphrase(passphrase));
-        await change(key, r => { r.backedUpAt = Date.now(); });
         return { filename: 'conductor-event-key.txt', text, passphrase };
+    }
+
+    /** Note that a file made by exportLocked has left the app, today. */
+    function setBackedUp(key) {
+        return change(key, record => { record.backedUpAt = Date.now(); });
     }
 
     /**
@@ -1187,7 +1191,7 @@ function createEventKeys() {
         return info;
     }
 
-    return { create, get, list, seal, noteSeen, setKeep, remove, purge, exportLocked, importLocked, close };
+    return { create, get, list, seal, noteSeen, setKeep, remove, purge, exportLocked, setBackedUp, importLocked, close };
 }
 
 /** Check an unlocked key file field by field; it may come from anyone. */

@@ -173,6 +173,8 @@ test('a locked key file moves the key to another phone', async () => {
     const { key } = await one.keys.create('Big March');
     const sealed = await one.keys.seal(key, text());
     const file = await one.keys.exportLocked(key);
+    expect((await one.keys.get(key)).backedUpAt).toBe(null); // not until the file has left the app
+    await one.keys.setBackedUp(key);
     expect((await one.keys.get(key)).backedUpAt).toBe(one.clock.now);
     expect(file.passphrase).toMatch(/^([A-HJKMNP-TV-Z0-9]{4}-){3}[A-HJKMNP-TV-Z0-9]{4}$/);
     expect(file.filename + file.text).not.toMatch(/march/i);

@@ -418,6 +418,7 @@ function drawSignatureCard(box, own, info, scriptCount) {
     part('unsigned').checked = signing !== 'on';
     show('buttons', able);
     show('backup', signs && !!info);
+    show('backup-note', signs && !!info);
     show('delete-key', signing === 'off' && !!info);
 }
 
@@ -720,7 +721,7 @@ $('draft-list').addEventListener('click', async (e) => {
 const keyPanel = {
     key: null,      // the event shown, or null
     editor: null,   // set when opened for the script being shared
-    backup: null,   // { filename, text } until the panel closes; never the passphrase
+    backup: null,   // { key, filename, text } until the panel closes; never the passphrase
     fileText: null, // a backup to load that did not come from the file box
     opener: null,
 };
@@ -805,8 +806,9 @@ async function drawKeyPanel() {
 /** Make a locked copy of the key and show its passphrase, once. */
 async function makeBackup() {
     try {
-        const { filename, text, passphrase } = await eventKeys.exportLocked(keyPanel.key);
-        keyPanel.backup = { filename, text };
+        const { key } = keyPanel;
+        const { filename, text, passphrase } = await eventKeys.exportLocked(key);
+        keyPanel.backup = { key, filename, text };
         $('ek-passphrase').textContent = passphrase;
         $('ek-passphrase-box').style.display = '';
         $('ek-status').textContent = '';
@@ -855,9 +857,12 @@ $('ek-keep').addEventListener('change', async () => {
 });
 $('btn-ek-backup').addEventListener('click', makeBackup);
 $('btn-ek-save-file').addEventListener('click', async () => {
-    const { filename, text } = keyPanel.backup;
-    const downloaded = await shareOrDownload(new File([text], filename, { type: 'text/plain' }));
-    if (downloaded) $('ek-status').textContent = 'Saved as ' + filename + '.';
+    const { key, filename, text } = keyPanel.backup;
+    const how = await shareOrDownload(new File([text], filename, { type: 'text/plain' }));
+    if (how === 'cancelled') return;
+    if (how === 'downloaded') $('ek-status').textContent = 'Saved as ' + filename + '.';
+    await eventKeys.setBackedUp(key);
+    await drawKeyPanel();
 });
 $('btn-ek-load').addEventListener('click', loadBackup);
 $('ek-file').addEventListener('change', () => { $('ek-status').textContent = ''; $('ek-file-note').textContent = ''; });
