@@ -279,6 +279,7 @@ The easiest way. No coding, no special formats.
 1. Tap **Create New Event** on the main screen
 2. **Step 1** — Fill in the title, description, start time, and timezone, then tap **Next: Timeline**. Also here:
    - **Playback mode** — *Cue* (a beep prompts a person, the default) or *Clip* (the phone plays a recorded clip). See [Cues and Clips](#cues-and-clips)
+   - **Warning before each step** — your own words instead of "Get ready to", as short as one syllable. Tick **Say only this, not the step's name** to have nothing else said
    - **Repeat the sequence** — loop it until a set time or a set number of times, with a rest between rounds. See [Repeating an Event](#repeating-an-event)
 3. **Step 2** — Build your timeline:
    - Tap **+ Add Action** to add a cue
@@ -288,6 +289,8 @@ The easiest way. No coding, no special formats.
    - Toggle countdown, notice, and haptic options
    - Tap **🎤 Record** to record your own cue, or **🎤 Optional: record everything at once**. Recordings sound much better than the robot voice
 4. **Step 3 (Review & Share)** — Check everything, then share by link, code, QR code, or file
+
+The editor saves drafts as you go, including when you leave it. They are listed under **My Drafts** on the main screen. To keep a copy of one or move it to another device, tap **Export** beside it: you get a file named after the title, ending in `-draft.json`. **Import Event File** reads it back into the editor as a new draft.
 
 ### Option 2: Write a Text File
 
@@ -503,7 +506,7 @@ These are conventions, not requirements. The app finds each cue's file by the pa
 To include event scripts in your pack:
 
 1. Create your events (using the editor or text format)
-2. Export them as JSON files
+2. Write each one as a JSON event file, as in [Option 3](#option-3-write-json). The editor's **Export** button cannot make these: it saves a draft, which does not work inside a pack
 3. Put them in the `events/` folder
 4. Add them to the manifest:
 

@@ -440,6 +440,7 @@
 <li><strong>Step 1</strong> — Fill in the title, description, start time, and timezone, then tap <strong>Next: Timeline</strong>. Also here:
 <ul>
 <li><strong>Playback mode</strong> — <em>Cue</em> (a beep prompts a person, the default) or <em>Clip</em> (the phone plays a recorded clip). See <a href="#cues-and-clips">Cues and Clips</a></li>
+<li><strong>Warning before each step</strong> — your own words instead of "Get ready to", as short as one syllable. Tick <strong>Say only this, not the step's name</strong> to have nothing else said</li>
 <li><strong>Repeat the sequence</strong> — loop it until a set time or a set number of times, with a rest between rounds. See <a href="#repeating-an-event">Repeating an Event</a></li>
 </ul></li>
 <li><strong>Step 2</strong> — Build your timeline:
@@ -453,6 +454,7 @@
 </ul></li>
 <li><strong>Step 3 (Review &amp; Share)</strong> — Check everything, then share by link, code, QR code, or file</li>
 </ol>
+        <p>The editor saves drafts as you go, including when you leave it. They are listed under <strong>My Drafts</strong> on the main screen. To keep a copy of one or move it to another device, tap <strong>Export</strong> beside it: you get a file named after the title, ending in <code>-draft.json</code>. <strong>Import Event File</strong> reads it back into the editor as a new draft.</p>
         <h3 id="option-2-write-a-text-file">Option 2: Write a Text File</h3>
         <p>For more control, write your event in any text editor. Save it as a <code>.txt</code> file and import it, or paste the text directly into the input field.</p>
         <p>Here's a complete example:</p>
@@ -626,7 +628,7 @@ Countdown: true      # event-level: all actions get a countdown by default
         <p>To include event scripts in your pack:</p>
         <ol>
 <li>Create your events (using the editor or text format)</li>
-<li>Export them as JSON files</li>
+<li>Write each one as a JSON event file, as in <a href="#option-3-write-json">Option 3</a>. The editor's <strong>Export</strong> button cannot make these: it saves a draft, which does not work inside a pack</li>
 <li>Put them in the <code>events/</code> folder</li>
 <li>Add them to the manifest:</li>
 </ol>
