@@ -23,8 +23,8 @@ const RPM_STORE_EVENTS = 'events';
 
 const RPM_MAX_PACK_BYTES = 100 * 1024 * 1024; // everything one pack unpacks to
 const RPM_MAX_FILE_BYTES = 50 * 1024 * 1024;  // one audio file
-const RPM_MAX_TEXT_BYTES = 5 * 1024 * 1024;   // manifest.json or one event script
-const RPM_MAX_DECODED_BYTES = 400 * 1024 * 1024; // one pack in memory, ready to play: about 35 min of mono
+const RPM_MAX_TEXT_BYTES = 5 * 1024 * 1024;   // manifest.json, or all event scripts together
+const RPM_MAX_DECODED_BYTES = 400 * 1024 * 1024; // all sounds held ready to play, any pack: about 35 min of mono
 const RPM_MAX_CUES = 5000;
 const RPM_MAX_EVENTS = 500;
 
@@ -185,20 +185,48 @@ async function extractZipFile(zipBuffer, entry, maxBytes = RPM_MAX_FILE_BYTES) {
 }
 
 /**
+ * The files of a zip by name. The last of two with one name wins, and an
+ * empty file counts as absent.
+ * @param {Array<{name: string, uncompressedSize: number}>} entries
+ * @returns {Map<string, Object>} name → entry
+ */
+function zipFilesByName(entries) {
+    const files = new Map(entries.map(entry => [entry.name, entry]));
+    for (const [name, entry] of files) if (!entry.uncompressedSize) files.delete(name);
+    return files;
+}
+
+/**
+ * Why an update that lacks some of its own audio is refused: it would erase
+ * sounds that are on this phone and put nothing in their place.
+ * @param {Object} manifest - The incoming pack's
+ * @param {string[]} missingCues
+ * @returns {string}
+ */
+function incompleteUpdateMessage(manifest, missingCues) {
+    return `Kept the installed copy. This "${manifest.name}" has no audio for ${missingCues.length} of its ` +
+        `${Object.keys(manifest.cues).length} sounds: ` + missingCues.slice(0, 5).map(id => id.slice(0, 40)).join(', ') +
+        (missingCues.length > 5 ? ` and ${missingCues.length - 5} more` : '') + '.';
+}
+
+/**
  * Check an untrusted manifest and tidy its display fields in place.
  * Pack ids may be anything a person would type, except a colon (audio is
- * stored under "packId:cueId") or a leading "__" (built-in voices).
+ * stored under "packId:cueId") or a leading "__" (built-in voices). Older
+ * builds took a colon, so a pack installed under such an id can be updated.
  * @param {*} manifest - Parsed manifest.json
+ * @param {string[]} [installedIds]
  * @returns {Object} The same manifest
  * @throws {Error} "Invalid pack: ..."
  */
-function checkPackManifest(manifest) {
+function checkPackManifest(manifest, installedIds = []) {
     const isObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
     const bad = (why) => new Error('Invalid pack: ' + why);
 
     if (!isObject(manifest)) throw bad('manifest.json is not an object');
     if (!manifest.id || typeof manifest.id !== 'string') throw bad('manifest missing "id"');
-    if (manifest.id.length > 100 || /[:\u0000-\u001f]/.test(manifest.id) || manifest.id.startsWith('__')) {
+    if (manifest.id.length > 100 || /[\u0000-\u001f]/.test(manifest.id) || manifest.id.startsWith('__') ||
+        (manifest.id.includes(':') && !installedIds.includes(manifest.id))) {
         throw bad('"id" must be 100 characters or less, with no colon and no leading "__"');
     }
     if (!manifest.name || typeof manifest.name !== 'string') throw bad('manifest missing "name"');
@@ -285,12 +313,28 @@ function idbGet(db, store, key) {
  * Get all values from an IDB store.
  * @param {IDBDatabase} db
  * @param {string} store
+ * @param {IDBKeyRange} [range] - Only these keys
  * @returns {Promise<Array>}
  */
-function idbGetAll(db, store) {
+function idbGetAll(db, store, range) {
     return new Promise((resolve, reject) => {
         const tx = db.transaction(store, 'readonly');
-        const req = tx.objectStore(store).getAll();
+        const req = tx.objectStore(store).getAll(range);
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+    });
+}
+
+/**
+ * Get all keys from an IDB store.
+ * @param {IDBDatabase} db
+ * @param {string} store
+ * @returns {Promise<Array>}
+ */
+function idbGetAllKeys(db, store) {
+    return new Promise((resolve, reject) => {
+        const tx = db.transaction(store, 'readonly');
+        const req = tx.objectStore(store).getAllKeys();
         req.onsuccess = () => resolve(req.result);
         req.onerror = () => reject(req.error);
     });
@@ -319,6 +363,27 @@ function packKeyRange(packId) {
     return IDBKeyRange.bound(packId + ':', packId + ';', false, true); // ";" follows ":"
 }
 
+/**
+ * Delete a pack's audio and events, sparing any installed pack whose own id
+ * starts "packId:" (older builds allowed a colon), since its keys do too.
+ * @param {IDBTransaction} tx
+ * @param {string} packId
+ * @param {string[]} installedIds
+ */
+function deletePackRecords(tx, packId, installedIds) {
+    const spared = installedIds.map(id => id + ':').filter(p => p.startsWith(packId + ':') && p !== packId + ':').sort();
+    for (const name of [RPM_STORE_AUDIO, RPM_STORE_EVENTS]) {
+        const store = tx.objectStore(name);
+        let from = packId + ':';
+        for (const prefix of spared) {
+            if (prefix < from) continue; // inside the one before it
+            store.delete(IDBKeyRange.bound(from, prefix, false, true));
+            from = prefix.slice(0, -1) + ';';
+        }
+        store.delete(IDBKeyRange.bound(from, packId + ';', false, true));
+    }
+}
+
 // ─── Resource Pack Manager ──────────────────────────────────────────────────
 
 /**
@@ -337,6 +402,15 @@ function createResourcePackManager() {
 
     /** @type {Map<string, Object>} Packs loaded into bufferCache → their load report */
     const loadedPacks = new Map();
+
+    /** @type {Map<string, {length: number, numberOfChannels: number}|null>} Cues with no room in memory → their size, once measured */
+    const leftOut = new Map();
+
+    /** Goes up whenever a pack's stored copy changes, so a load under way can tell */
+    let generation = 0;
+
+    /** @type {Promise} One load at a time, so together they keep to one limit */
+    let loadQueue = Promise.resolve();
 
     // ─── DB lifecycle ────────────────────────────────────────────
 
@@ -393,19 +467,30 @@ function createResourcePackManager() {
         } catch (e) {
             throw new Error('Invalid pack: manifest.json is not valid JSON');
         }
-        return checkPackManifest(manifest);
+        const hasColon = manifest && typeof manifest.id === 'string' && manifest.id.includes(':');
+        return checkPackManifest(manifest, hasColon ? await idbGetAllKeys(await ensureDB(), RPM_STORE_MANIFESTS) : []);
     }
 
     /**
-     * Extract just the manifest from a zip without importing.
-     * Returns null if the zip or its manifest would not import.
+     * Read a zip's manifest, and which of its cues have no audio, without
+     * importing. Returns null if the zip or its manifest would not import.
+     * @returns {Promise<{manifest: Object, missingCues: string[]}|null>}
      */
-    async function peekManifest(arrayBuffer) {
+    async function peekPack(arrayBuffer) {
         try {
-            return await readManifest(arrayBuffer, parseZipCentralDirectory(arrayBuffer));
+            const entries = parseZipCentralDirectory(arrayBuffer);
+            const manifest = await readManifest(arrayBuffer, entries);
+            const files = zipFilesByName(entries);
+            return { manifest, missingCues: Object.keys(manifest.cues).filter(id => !files.has(manifest.cues[id])) };
         } catch (e) {
             return null;
         }
+    }
+
+    /** Just the manifest from a zip, or null if it would not import. */
+    async function peekManifest(arrayBuffer) {
+        const peek = await peekPack(arrayBuffer);
+        return peek && peek.manifest;
     }
 
     /**
@@ -421,42 +506,40 @@ function createResourcePackManager() {
     /**
      * Import a pack: check the zip and manifest, extract audio and bundled
      * events, then store it all in one transaction, so a pack that fails any
-     * check leaves nothing behind.
+     * check leaves nothing behind. An update must hold all of its audio; a
+     * first import may lack some.
      *
      * @param {ArrayBuffer} arrayBuffer - The zip file contents
-     * @param {function(string): void} [onProgress]
+     * @param {function(string): void} [onProgress] - Throw from it to stop the import
      * @returns {Promise<{manifest: Object, validation: Object|null, missingCues: string[], badEvents: string[]}>}
      *          validation: event coverage, or null when no events are bundled;
      *          missingCues: cues whose audio file is not in the zip;
-     *          badEvents: bundled events that could not be read
+     *          badEvents: bundled events left out, damaged or past the size limit
      */
     async function importPackWithValidation(arrayBuffer, onProgress) {
         const progress = onProgress || (() => {});
 
-        // 1. Parse zip. The declared sizes are only an early reject; the real
-        //    check is the running total in extract() below.
+        // 1. Parse zip
         progress('Parsing zip...');
         const entries = parseZipCentralDirectory(arrayBuffer);
-        const checkTotal = (bytes) => {
-            if (bytes > RPM_MAX_PACK_BYTES) {
-                throw new Error('Invalid pack: too large (' + Math.round(bytes / 1024 / 1024) +
-                    ' MB, max ' + RPM_MAX_PACK_BYTES / 1024 / 1024 + ' MB)');
-            }
-        };
-        checkTotal(entries.reduce((sum, e) => sum + e.uncompressedSize, 0));
 
         // 2. Manifest
         const manifest = await readManifest(arrayBuffer, entries);
         await ensureDB(); // Validate DB access before extracting
+        const entryMap = zipFilesByName(entries);
 
-        // Every cue counts, even when many name one file: each stores a copy.
-        // Counted before extracting, so files that fail cannot be retried free.
-        let total = 0;
-        const count = (entry) => checkTotal(total += entry.uncompressedSize);
-
-        const entryMap = new Map(); // zip filename → entry
-        for (const entry of entries) {
-            entryMap.set(entry.name, entry);
+        // Only files a cue or event names are unpacked, so only they count.
+        // Each naming counts, even when many share one file: every cue stores
+        // a copy. The packed size counts too, because entries can overlap in
+        // the zip and unpack megabytes of padding to almost nothing.
+        const used = Object.values(manifest.cues).concat((manifest.events || []).map(ref => ref.file))
+            .map(file => entryMap.get(file)).filter(Boolean);
+        for (const size of ['uncompressedSize', 'compressedSize']) {
+            const total = used.reduce((sum, entry) => sum + entry[size], 0);
+            if (total > RPM_MAX_PACK_BYTES) {
+                throw new Error('Invalid pack: too large (' + Math.round(total / 1024 / 1024) +
+                    ' MB, max ' + RPM_MAX_PACK_BYTES / 1024 / 1024 + ' MB)');
+            }
         }
 
         // 3. Extract everything first (IDB transactions auto-commit on idle,
@@ -467,6 +550,14 @@ function createResourcePackManager() {
         const missingCues = [];
         const extracted = new Map(); // zip entry → ArrayBuffer, so a shared file is unpacked once
 
+        // Unpacking blocks the page, so let it draw and answer taps now and then
+        let lastPause = performance.now();
+        const breathe = async () => {
+            if (performance.now() - lastPause < 50) return;
+            await new Promise(resolve => setTimeout(resolve, 0));
+            lastPause = performance.now();
+        };
+
         for (const cueId of cueIds) {
             const filePath = manifest.cues[cueId];
             const entry = entryMap.get(filePath);
@@ -476,8 +567,8 @@ function createResourcePackManager() {
                 continue;
             }
 
-            count(entry);
             if (!extracted.has(entry)) {
+                await breathe();
                 const data = await extractZipFile(arrayBuffer, entry);
                 // A stored entry is a view into the zip: copy it out
                 extracted.set(entry, data.length === data.buffer.byteLength
@@ -491,14 +582,16 @@ function createResourcePackManager() {
 
         const events = [];
         const badEvents = [];
+        let eventText = 0; // parsed events take many times their size in memory
         for (const ref of manifest.events || []) {
             const entry = entryMap.get(ref.file);
             let event = null;
-            if (entry) {
-                count(entry); // the pack-wide cap still ends the import
+            if (entry && eventText + entry.uncompressedSize <= RPM_MAX_TEXT_BYTES) {
+                eventText += entry.uncompressedSize;
+                await breathe();
                 try {
                     event = JSON.parse(new TextDecoder().decode(
-                        await extractZipFile(arrayBuffer, entry, RPM_MAX_TEXT_BYTES)));
+                        await extractZipFile(arrayBuffer, entry)));
                 } catch (e) { /* one bad event does not spoil the pack */ }
             }
             if (!event || typeof event !== 'object') {
@@ -516,6 +609,10 @@ function createResourcePackManager() {
         // 4. Store it all in one transaction
         progress('Storing in database...');
         const database = await ensureDB();
+        const installedIds = await idbGetAllKeys(database, RPM_STORE_MANIFESTS);
+        if (missingCues.length > 0 && installedIds.includes(manifest.id)) {
+            throw new Error(incompleteUpdateMessage(manifest, missingCues));
+        }
         const tx = database.transaction(
             [RPM_STORE_MANIFESTS, RPM_STORE_AUDIO, RPM_STORE_EVENTS],
             'readwrite'
@@ -524,8 +621,7 @@ function createResourcePackManager() {
         try {
             // Out with everything the old copy had, or cues and events the new
             // one dropped would linger
-            tx.objectStore(RPM_STORE_AUDIO).delete(packKeyRange(manifest.id));
-            tx.objectStore(RPM_STORE_EVENTS).delete(packKeyRange(manifest.id));
+            deletePackRecords(tx, manifest.id, installedIds);
 
             tx.objectStore(RPM_STORE_MANIFESTS).put(manifest);
             for (const [cueId, buffer] of audioData) {
@@ -556,10 +652,11 @@ function createResourcePackManager() {
 
     /** Drop what memory holds of a pack whose stored copy changed. */
     function forgetPack(packId, manifest) {
-        loadedPacks.delete(packId);
-        for (const [key] of bufferCache) {
-            if (key.startsWith(packId + ':')) {
-                bufferCache.delete(key);
+        generation++;
+        // Also a neighbour "packId:more" from an older build: it just loads again
+        for (const map of [bufferCache, loadedPacks]) {
+            for (const key of map.keys()) {
+                if (key === packId || key.startsWith(packId + ':')) map.delete(key);
             }
         }
         if (_lastSyntheticManifest && _lastSyntheticManifest.id === packId) {
@@ -574,14 +671,14 @@ function createResourcePackManager() {
      */
     async function deletePack(packId) {
         const database = await ensureDB();
+        const installedIds = await idbGetAllKeys(database, RPM_STORE_MANIFESTS);
         const tx = database.transaction(
             [RPM_STORE_MANIFESTS, RPM_STORE_AUDIO, RPM_STORE_EVENTS],
             'readwrite'
         );
         const committed = idbCommitted(tx);
         tx.objectStore(RPM_STORE_MANIFESTS).delete(packId);
-        tx.objectStore(RPM_STORE_AUDIO).delete(packKeyRange(packId));
-        tx.objectStore(RPM_STORE_EVENTS).delete(packKeyRange(packId));
+        deletePackRecords(tx, packId, installedIds);
         await committed;
         forgetPack(packId, null);
     }
@@ -619,11 +716,126 @@ function createResourcePackManager() {
      *
      * @param {string} packId
      * @returns {Promise<{packId: string, ok: boolean, reason?: string, cueCount?: number, decoded?: number, failed?: number, missing?: number, cached?: boolean}>}
-     *          reason 'too-much-audio': the cues past the memory limit were not loaded
+     *          reason 'too-much-audio': cues past the memory limit were not loaded
      */
-    async function ensurePackLoaded(packId) {
+    function ensurePackLoaded(packId) {
+        return queueLoad(() => loadPack(startLoad([packId], () => true), packId, false));
+    }
+
+    /**
+     * Pre-load every pack an event uses. The cues it plays go in first, so when
+     * the packs hold more than fits in memory, what is left out is not needed.
+     * @param {Array<Object>} timeline - The event's actions
+     * @returns {Promise<Object[]>} One ensurePackLoaded report per pack
+     *          (reason 'error' if loading it threw)
+     */
+    function loadEventPacks(timeline) {
+        const packIds = new Set();
+        const needed = new Set();
+        for (const { pack, cue, randomCues } of timeline) {
+            if (!pack) continue;
+            packIds.add(pack);
+            for (const id of [cue, 'prep-lead'].concat(Array.isArray(randomCues) ? randomCues : [])) {
+                needed.add(pack + ':' + id);
+            }
+        }
+        return queueLoad(async () => {
+            const load = startLoad([...packIds], (key) => needed.has(key));
+            const reports = new Map();
+            for (const neededOnly of [true, false]) {
+                for (const id of packIds) {
+                    reports.set(id, await loadPack(load, id, neededOnly).catch(e =>
+                        ({ packId: id, ok: false, reason: 'error', error: String((e && e.message) || e) })));
+                }
+            }
+            return [...reports.values()];
+        });
+    }
+
+    function queueLoad(run) {
+        const result = loadQueue.then(run);
+        loadQueue = result.catch(() => {});
+        return result;
+    }
+
+    /**
+     * What one load works with.
+     * @param {string[]} packIds - Packs to keep; any other makes room when needed
+     * @param {function(string): boolean} isNeeded - Cache keys to keep above the rest
+     */
+    function startLoad(packIds, isNeeded) {
+        for (const key of leftOut.keys()) {
+            // A pack to load afresh may have new audio under an old name
+            if (packIds.some(id => key.startsWith(id + ':') && !loadedPacks.has(id))) leftOut.delete(key);
+        }
+        return {
+            isSpare: (key) => !packIds.some(id => key.startsWith(id + ':')),
+            isNeeded,
+            // A small file can decode to gigabytes, so the work has a limit
+            // too, and cues with the same audio share one buffer.
+            decodedBytes: 0,
+            byContent: new Map(), // size + checksum → AudioBuffer, or only its size if left out
+        };
+    }
+
+    const bufferBytes = (buffer) => buffer.length * buffer.numberOfChannels * 4;
+
+    /**
+     * Make room for a cue: first out are packs not in use, then, for a cue the
+     * event needs, cues it does not. Drops nothing if that would not be enough.
+     * @param {Object} load - From startLoad
+     * @param {string} key - "packId:cueId"
+     * @param {{length: number, numberOfChannels: number}} buffer - The cue's audio, or just its size
+     * @returns {boolean} true if it fits now
+     */
+    function makeRoom(load, key, buffer) {
+        const fits = (keys) => {
+            let bytes = 0;
+            for (const b of new Set(keys.map(k => bufferCache.get(k)).concat(buffer))) bytes += bufferBytes(b);
+            return bytes <= RPM_MAX_DECODED_BYTES;
+        };
+        const all = [...bufferCache.keys()];
+        if (fits(all)) return true;
+
+        const spare = all.filter(load.isSpare);
+        const unneeded = load.isNeeded(key) ? all.filter(k => !load.isSpare(k) && !load.isNeeded(k)) : [];
+        const goFirst = spare.concat(unneeded);
+        const going = new Set(goFirst);
+        const kept = all.filter(k => !going.has(k));
+        if (!fits(kept)) return false;
+
+        // Drop as few as it takes
+        let low = 1, high = goFirst.length;
+        while (low < high) {
+            const mid = (low + high) >> 1;
+            if (fits(goFirst.slice(mid).concat(kept))) high = mid; else low = mid + 1;
+        }
+        goFirst.slice(0, low).forEach((k, i) => {
+            if (i >= spare.length) leftOut.set(k, sizeOf(bufferCache.get(k)));
+            bufferCache.delete(k);
+            for (const id of loadedPacks.keys()) if (k.startsWith(id + ':')) loadedPacks.delete(id);
+        });
+        return true;
+    }
+
+    const sizeOf = ({ length, numberOfChannels }) => ({ length, numberOfChannels });
+
+    /** Load one pack, again if a stored copy is replaced or deleted meanwhile. */
+    async function loadPack(load, packId, neededOnly) {
+        for (;;) {
+            const started = generation;
+            const report = await loadPackOnce(load, packId, neededOnly, () => generation !== started);
+            if (report) return report;
+        }
+    }
+
+    /** @returns {Promise<Object|null>} The load report, or null once isStale() */
+    async function loadPackOnce(load, packId, neededOnly, isStale) {
+        const prefix = packId + ':';
         if (loadedPacks.has(packId)) {
-            return Object.assign({ cached: true }, loadedPacks.get(packId));
+            const retry = neededOnly && [...leftOut.keys()].some(k => k.startsWith(prefix) && load.isNeeded(k));
+            if (!retry) return Object.assign({ cached: true }, loadedPacks.get(packId));
+            loadedPacks.delete(packId);
         }
 
         const database = await ensureDB();
@@ -637,53 +849,65 @@ function createResourcePackManager() {
             return { packId, ok: false, reason: 'no-audio-context' };
         }
         const cueIds = Object.keys(manifest.cues);
-        let decoded = 0, failed = 0, missing = 0;
-
-        // A small file can decode to gigabytes, so what is held in memory has a
-        // limit of its own, and cues with the same audio share one buffer.
-        const byContent = new Map(); // size + checksum → AudioBuffer
-        const held = new Set();
-        let heldBytes = 0;
-        const hold = (buffer) => {
-            if (held.has(buffer)) return;
-            held.add(buffer);
-            heldBytes += buffer.length * buffer.numberOfChannels * 4;
-        };
-        const full = () => heldBytes > RPM_MAX_DECODED_BYTES;
+        let decoded = 0, failed = 0, missing = 0, noRoom = 0;
 
         for (const cueId of cueIds) {
-            const key = packId + ':' + cueId;
-            if (full()) break;
-            if (bufferCache.has(key)) { hold(bufferCache.get(key)); decoded++; continue; }
+            const key = prefix + cueId;
+            if (neededOnly && !load.isNeeded(key)) continue;
+            if (bufferCache.has(key)) { decoded++; continue; }
+
+            // Known not to fit, or too much decoded already to try another
+            const size = leftOut.get(key);
+            if (size ? !makeRoom(load, key, size) : load.decodedBytes > 2 * RPM_MAX_DECODED_BYTES) {
+                leftOut.set(key, size || null);
+                noRoom++;
+                continue;
+            }
 
             const arrayBuffer = await idbGet(database, RPM_STORE_AUDIO, key);
             if (!arrayBuffer) { missing++; continue; }
 
             const content = arrayBuffer.byteLength + ':' + calculateCrc32(new Uint8Array(arrayBuffer));
-            try {
-                const audioBuffer = byContent.get(content) ||
-                    await ctx.decodeAudioData(arrayBuffer.slice(0));
-                byContent.set(content, audioBuffer);
-                hold(audioBuffer);
-                if (full()) break; // this one tipped it over: not kept
-                bufferCache.set(key, audioBuffer);
-                decoded++;
-            } catch (e) {
-                console.warn(`Failed to decode audio: ${key}`, e);
-                failed++;
+            let audioBuffer = load.byContent.get(content);
+            if (!audioBuffer) {
+                try {
+                    audioBuffer = await ctx.decodeAudioData(arrayBuffer.slice(0));
+                } catch (e) {
+                    console.warn(`Failed to decode audio: ${key}`, e);
+                    failed++;
+                    continue;
+                }
+                load.decodedBytes += bufferBytes(audioBuffer);
             }
+            if (isStale()) return null;
+            if (makeRoom(load, key, audioBuffer)) {
+                bufferCache.set(key, audioBuffer);
+                leftOut.delete(key);
+                decoded++;
+            } else {
+                audioBuffer = sizeOf(audioBuffer); // lets go of the sound itself
+                leftOut.set(key, audioBuffer);
+                noRoom++;
+            }
+            load.byContent.set(content, audioBuffer);
         }
 
+        if (isStale()) return null;
         const ok = decoded === cueIds.length;
         const report = {
             packId,
             ok,
-            reason: ok ? undefined : (full() ? 'too-much-audio' : 'cue-load-failures'),
+            reason: ok ? undefined : (noRoom ? 'too-much-audio' : 'cue-load-failures'),
             cueCount: cueIds.length,
             decoded, failed, missing,
         };
-        loadedPacks.set(packId, report);
+        if (!neededOnly) loadedPacks.set(packId, report);
         return report;
+    }
+
+    /** True if a cue is installed but was left out of memory for its size. */
+    function isCueTooLong(packId, cueId) {
+        return leftOut.has(packId + ':' + cueId);
     }
 
     // ─── Playback ────────────────────────────────────────────────
@@ -819,7 +1043,7 @@ function createResourcePackManager() {
      */
     async function getPackEvents(packId) {
         const database = await ensureDB();
-        const all = await idbGetAll(database, RPM_STORE_EVENTS);
+        const all = await idbGetAll(database, RPM_STORE_EVENTS, packKeyRange(packId));
         return all
             .filter(e => e.packId === packId)
             .map(e => ({ name: e.name, file: e.file, event: e.event }));
@@ -841,6 +1065,9 @@ function createResourcePackManager() {
         let covered = 0;
         const uncovered = [];
         let total = 0;
+        // The event is a stranger's: only text is shown, and not much of it
+        const shown = (v, max) => typeof v !== 'string' ? '' : v.length > max ? v.slice(0, max) + '…' : v;
+        const ms = (v) => v && /^(string|number)$/.test(typeof v) ? new Date(v).getTime() : NaN;
 
         for (const { name, event } of events) {
             if (!Array.isArray(event.timeline)) continue;
@@ -852,7 +1079,6 @@ function createResourcePackManager() {
                 total++;
 
                 const cueId = action.cue;
-                const actionText = action.action || '';
 
                 // Full cue match, or any one of the random takes
                 if ((cueId && cueSet.has(cueId)) ||
@@ -864,9 +1090,8 @@ function createResourcePackManager() {
                 // Uncovered — will fall back to TTS
                 // Compute relative timestamp for display
                 let timeLabel = '';
-                if (action.time && event.startTime) {
-                    const offsetMs = new Date(action.time) - new Date(event.startTime);
-                    const secs = Math.round(offsetMs / 1000);
+                const secs = Math.round((ms(action.time) - ms(event.startTime)) / 1000);
+                if (!isNaN(secs)) {
                     const m = Math.floor(secs / 60);
                     const s = secs % 60;
                     timeLabel = m + ':' + String(s).padStart(2, '0');
@@ -875,8 +1100,8 @@ function createResourcePackManager() {
                 uncovered.push({
                     event: name,
                     time: timeLabel,
-                    action: actionText,
-                    cue: cueId || '(none)',
+                    action: shown(action.action, 80),
+                    cue: shown(cueId, 80) || '(none)',
                 });
             }
         }
@@ -1147,8 +1372,8 @@ function createResourcePackManager() {
 
         // Add bundled event files (stored parsed at import; re-serialize)
         if (exportManifest.events && exportManifest.events.length > 0) {
-            const allEvents = await idbGetAll(database, RPM_STORE_EVENTS);
-            for (const rec of allEvents) {
+            const packEvents = await idbGetAll(database, RPM_STORE_EVENTS, packKeyRange(packId));
+            for (const rec of packEvents) {
                 if (rec.packId === packId && rec.file && rec.event) {
                     files.push({
                         name: rec.file,
@@ -1365,6 +1590,7 @@ function createResourcePackManager() {
     }
 
     return {
+        peekPack,
         peekManifest,
         importPack,
         importPackWithValidation,
@@ -1373,6 +1599,8 @@ function createResourcePackManager() {
         listPacks,
         hasPack,
         ensurePackLoaded,
+        loadEventPacks,
+        isCueTooLong,
         getResolver,
         hasCue,
         getBuffer,

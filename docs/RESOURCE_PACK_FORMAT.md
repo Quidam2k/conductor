@@ -256,6 +256,17 @@ Beyond that:
 - Keep packs small enough to pass phone-to-phone — QR beam and messaging apps both get slow past a megabyte or two
 - Long clip-mode audio (music beds) is what makes a pack big; budget for it
 
+### What Counts Towards the Limits
+
+- Only files that a cue or an event names count. Anything else in the zip is ignored, but the zip file itself must be 100 MB or less
+- A file counts once for every cue or event that names it, both at its unzipped size and at its size inside the zip
+- `manifest.json` may be 5 MB, and so may all bundled events together. An event past that is left out, and the import says which
+- Once unzipped and decoded, about 35 minutes of mono sound (half that in stereo) fits in memory, for all packs together. An event loads the cues it uses first. A cue that does not fit is read by the robot voice, and the app says it is too long
+
+### Updating a Pack
+
+Importing a pack whose `id` is already installed replaces the installed one, so the new zip must hold the audio for every cue it lists. If any is missing or empty, the app refuses the update, keeps the installed copy and names the missing cues. A first import with missing audio is allowed, with a warning.
+
 ## Packs Recorded In-App
 
 The Conductor editor lets you record cues in your own voice directly in the app. These recordings are stored locally as a synthetic pack called "My Voice" (automatically assigned a unique per-device ID like `voice-xxxx`).

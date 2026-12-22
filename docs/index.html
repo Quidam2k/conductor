@@ -1956,14 +1956,14 @@ let _askResolve = null;
 function dismissConfirm() {
     if (_askResolve) _askResolve(false);
 }
-function askConfirm(message, yesLabel = 'OK', noLabel = 'Cancel') {
+function askConfirm(message, yesLabel = 'OK', noLabel = 'Cancel', focusNo = false) {
     dismissConfirm();
     const box = $('app-confirm');
     $('app-confirm-msg').textContent = message;
     $('app-confirm-yes').textContent = yesLabel;
     $('app-confirm-no').textContent = noLabel;
     box.style.display = 'flex';
-    $('app-confirm-yes').focus();
+    $(focusNo ? 'app-confirm-no' : 'app-confirm-yes').focus();
     return new Promise(resolve => {
         const done = (v) => {
             box.style.display = 'none';
@@ -3147,18 +3147,17 @@ function formatLocalStart(evt) {
 // Load referenced packs (idempotent/cached — enterLive's later preload is then
 // a no-op) and count how many trigger cues actually resolve.
 async function collectCueCoverage(evt) {
-    const packIds = new Set();
-    for (const a of evt.timeline) if (a.pack) packIds.add(a.pack);
-    await Promise.all([...packIds].map(id => packManager.ensurePackLoaded(id).catch(() => {})));
+    await packManager.loadEventPacks(evt.timeline);
     // Distinct recordings, not steps — matches the preview's missing-recording note.
     const keys = new Set();
     for (const a of evt.timeline) if (a.pack && a.cue) keys.add(a.pack + '\n' + a.cue);
-    let ready = 0;
+    let ready = 0, tooLong = 0;
     for (const k of keys) {
         const [pack, cue] = k.split('\n');
         if (packManager.hasCue(pack, cue)) ready++;
+        else if (packManager.isCueTooLong(pack, cue)) tooLong++;
     }
-    return { total: keys.size, ready, missing: keys.size - ready };
+    return { total: keys.size, ready, missing: keys.size - ready, tooLong };
 }
 
 /**
@@ -3211,11 +3210,12 @@ async function runPreflight(evt) {
         rows.push({ status: 'ok', label: 'All ' + cov.total + ' recordings installed',
             detail: 'Every step has its recorded audio.' });
     } else {
-        rows.push({ status: 'warn', label: cov.missing + ' of ' + cov.total + ' recordings missing',
-            detail: (robotReady ? 'The built-in robot voice will read those steps instead.'
+        const absent = cov.missing - cov.tooLong;
+        rows.push({ status: 'warn', label: cov.missing + ' of ' + cov.total + ' recordings ' + (absent ? 'missing' : 'too long'),
+            detail: (cov.tooLong ? tooLongText(cov.tooLong) + '. ' : '') + (robotReady ? 'The built-in robot voice will read those steps instead.'
                 : 'Those steps will be spoken aloud instead, which needs the screen on.')
-                + ' For the recorded voices, install the voice pack first (Back, then Install voices or Import).'
-                + (navigator.standalone ? ' This Home Screen app keeps its own voices, separate from Safari — install them here too.' : '') });
+                + (absent ? ' For the recorded voices, install the voice pack first (Back, then Install voices or Import).' : '')
+                + (absent && navigator.standalone ? ' This Home Screen app keeps its own voices, separate from Safari — install them here too.' : '') });
     }
 
     // 4. Bake-size estimate, over the expanded run Live will bake.
@@ -3801,7 +3801,8 @@ function audioDebugFriendly(mode) {
     const missing = new Set(dbg.missingCues.map(m => m.packId + ':' + m.cueId)).size;
     const b = dbg.bake;
     let status;
-    if (missing) status = missing + (missing === 1 ? ' recording' : ' recordings') + ' missing';
+    if (missing) status = missing + (missing === 1 ? ' recording' : ' recordings') +
+        (dbg.missingCues.every(m => m.tooLong) ? ' too long' : ' missing');
     else if (!b) status = 'getting audio ready…';
     else if (b.ok) status = '✓';
     else if (b.reason === 'unsupported') status = 'keep the screen on';
@@ -4292,19 +4293,14 @@ function unlockSharedAudio() {
  * @returns {Promise<{packReport: Array, missingCues: Array}>}
  */
 async function preloadEventPacks(evt, context) {
-    const packIds = new Set();
-    for (const action of evt.timeline) {
-        if (action.pack) packIds.add(action.pack);
-    }
-    const packReport = await Promise.all([...packIds].map(id =>
-        packManager.ensurePackLoaded(id).catch(e =>
-            ({ packId: id, ok: false, reason: 'error', error: String((e && e.message) || e) }))));
+    const packReport = await packManager.loadEventPacks(evt.timeline);
 
     // Per-action trigger-cue check (notice cues are optional by design).
     const missingCues = [];
     for (const action of evt.timeline) {
         if (action.pack && action.cue && !packManager.hasCue(action.pack, action.cue)) {
-            missingCues.push({ packId: action.pack, cueId: action.cue, actionText: action.action });
+            missingCues.push({ packId: action.pack, cueId: action.cue, actionText: action.action,
+                tooLong: packManager.isCueTooLong(action.pack, action.cue) });
         }
     }
 
@@ -4337,16 +4333,26 @@ async function preloadEventPacks(evt, context) {
     return state.audioDebug;
 }
 
+/** "2 recordings are too long to keep in this phone's memory", no full stop. */
+function tooLongText(n) {
+    return n + (n === 1 ? ' recording is' : ' recordings are') + ' too long to keep in this phone’s memory';
+}
+
 /** Shared banner line for unresolvable cues. Returns null when all resolve. */
 function missingCueBannerText(missingCues, robot = null) {
     if (!missingCues || missingCues.length === 0) return null;
     // Count distinct recordings, not steps — a cue used twice is one missing
     // file (preview and practice used to disagree, "6" vs "9", for one event).
-    const n = new Set(missingCues.map(m => m.packId + ':' + m.cueId)).size;
-    return n + (n === 1 ? ' recording isn’t' : ' recordings aren’t') +
+    const count = (list) => new Set(list.map(m => m.packId + ':' + m.cueId)).size;
+    const absent = count(missingCues.filter(m => !m.tooLong));
+    const tooLong = count(missingCues.filter(m => m.tooLong));
+    const why = [];
+    if (absent) why.push(absent + (absent === 1 ? ' recording isn’t' : ' recordings aren’t') + ' on this phone yet');
+    if (tooLong) why.push(tooLongText(tooLong));
+    return why.join(', and ') +
         (robot && robot.error
-            ? ' on this phone yet, and the robot voice didn’t load, so those steps will be spoken aloud instead (screen on only).'
-            : ' on this phone yet, so the built-in robot voice will read those steps instead.');
+            ? ', and the robot voice didn’t load, so those steps will be spoken aloud instead (screen on only).'
+            : ', so the built-in robot voice will read those steps instead.');
 }
 
 /** The CSS class for a step style: only a known style, never raw input. */
@@ -6741,9 +6747,13 @@ async function importPackFromFile(file, statusEl = $('import-status')) {
         }
         const arrayBuffer = await file.arrayBuffer();
 
-        const incoming = await packManager.peekManifest(arrayBuffer);
+        const peek = await packManager.peekPack(arrayBuffer);
+        const incoming = peek && peek.manifest;
         const wasInstalled = incoming && await packManager.getPackInfo(incoming.id);
         if (wasInstalled) {
+            if (peek.missingCues.length > 0) {
+                throw new Error(incompleteUpdateMessage(incoming, peek.missingCues));
+            }
             const cues = (n) => n + (n === 1 ? ' cue' : ' cues');
             const had = cues(wasInstalled.cueCount);
             const gets = cues(Object.keys(incoming.cues).length);
@@ -6755,7 +6765,7 @@ async function importPackFromFile(file, statusEl = $('import-status')) {
                   `and puts this copy (${gets}) in their place.`
                 : `Replace "${wasInstalled.name}" (${had}) with "${incoming.name}" (${gets})? ` +
                   'Its sounds will change for every event that uses it.',
-            mine ? 'Delete mine' : 'Replace', mine ? 'Keep mine' : 'Keep existing');
+            mine ? 'Delete mine' : 'Replace', mine ? 'Keep mine' : 'Keep existing', true);
             if (!yes) {
                 statusEl.className = 'import-status';
                 statusEl.textContent = 'Kept the installed copy.';
@@ -6766,6 +6776,7 @@ async function importPackFromFile(file, statusEl = $('import-status')) {
 
         const { manifest, validation, missingCues, badEvents } =
             await packManager.importPackWithValidation(arrayBuffer, (msg) => {
+                refuseWhileLive(); // unpacking takes a while: an event may have started
                 statusEl.textContent = msg;
             });
         const loaded = await packManager.ensurePackLoaded(manifest.id);
@@ -6787,12 +6798,12 @@ async function importPackFromFile(file, statusEl = $('import-status')) {
             problems += `\u26A0 ${missingCues.length} cue${missingCues.length === 1 ? ' has' : 's have'} no audio file in this pack:\n` + some(missingCues);
         }
         if (loaded.reason === 'too-much-audio') {
-            problems += `\u26A0 This pack holds more audio than a phone can keep ready. Only ${loaded.decoded} of ${cueCount} cues will play from it.\n`;
+            problems += `\u26A0 This pack holds more audio than a phone can keep in memory at once: ${loaded.decoded} of ${cueCount} cues fit. An event loads the cues it uses first.\n`;
         } else if (loaded.failed > 0) {
             problems += `\u26A0 ${loaded.failed} audio file${loaded.failed === 1 ? '' : 's'} could not be played on this phone.\n`;
         }
         if (badEvents.length > 0) {
-            problems += `\u26A0 ${badEvents.length} bundled event${badEvents.length === 1 ? '' : 's'} could not be read:\n` + some(badEvents);
+            problems += `\u26A0 ${badEvents.length} bundled event${badEvents.length === 1 ? ' was' : 's were'} left out (damaged or too large):\n` + some(badEvents);
         }
         if (validation && validation.uncovered.length > 0) {
             const warns = validation.uncovered;
