@@ -66,7 +66,9 @@ const state = {
     sharePassword: null,        // Set when password-protect checkbox is checked
     weakPasswordAck: null,      // The short password the author pressed past the warning for
     shareCache: null,           // { plain, password, promise }: the locked code last made (getShareEncoded)
-    protectedSource: null,      // { event, code }: the v1e_/v1f_ code state.event was unlocked from, so re-shares stay locked
+    wholeCode: null,            // { opened, lockedCode }: a code holding several scripts, while one is being picked
+    scanToCheck: false,         // The camera is open for "Check a code": explain what it reads, open nothing
+    codeSource: null,           // { event, opened, lockedCode, whole }: the code state.event came from (adoptCode; read it with currentCode)
     swUpdateWaiting: false,      // True once a newer Service Worker has installed and is waiting (preflight "refresh" warning)
     editor: {
         title: '',
@@ -95,6 +97,8 @@ const robotVoice = createRobotVoice({
 });
 audio.setRobotCueId((style, text) => robotVoice.cueId(style, text));
 const draftManager = createDraftManager();
+const joined = createJoinedEvents();     // events this phone has joined, by the key that signed them
+const eventKeys = createEventKeys();     // keys of the events made on this phone
 let timelinePractice = null;    // CircularTimeline for practice canvas
 let timelineLive = null;        // CircularTimeline for live canvas
 
@@ -223,6 +227,8 @@ function releaseFocus() {
 const $ = (id) => document.getElementById(id);
 const screens = {
     'input':           $('screen-input'),
+    'check':           $('screen-check'),
+    'whole':           $('screen-whole'),
     'preview':         $('screen-preview'),
     'practice':        $('screen-practice'),
     'live':            $('screen-live'),
@@ -237,7 +243,7 @@ const screens = {
 // Screen transitions
 // ═══════════════════════════════════════════════════════════════════════════
 
-const screenDepth = { 'input': 0, 'packs': 1, 'preview': 1, 'practice': 2, 'live': 3, 'completed': 4, 'editor-info': 1, 'editor-timeline': 2, 'editor-review': 3 };
+const screenDepth = { 'input': 0, 'packs': 1, 'check': 1, 'whole': 0.5, 'preview': 1, 'practice': 2, 'live': 3, 'completed': 4, 'editor-info': 1, 'editor-timeline': 2, 'editor-review': 3 };
 
 // Generation counter for async enter continuations. enterPractice/enterLive
 // await mid-flight (pack preload, bake); if the user leaves the mode during
@@ -267,7 +273,7 @@ function transitionTo(newMode) {
     if (!historyNavigating && newMode !== state.mode) {
         try { history.pushState({ screen: newMode }, ''); } catch (e) { /* file:// edge cases */ }
     }
-    if (newMode !== state.mode) dismissConfirm();
+    if (newMode !== state.mode) { dismissConfirm(); answerCodeWarning(false); }
 
     // No recording outlives the screen it was started on
     if (newMode !== state.mode) {
@@ -334,8 +340,17 @@ function transitionTo(newMode) {
         case 'input':
             $('input-paste').value = '';
             $('input-error').textContent = '';
+            state.wholeCode = null;
             renderDraftList();
             updateInputLayout();
+            break;
+
+        case 'check':
+            clearCheckResult();
+            break;
+
+        case 'whole':
+            renderWhole();
             break;
 
         case 'preview':

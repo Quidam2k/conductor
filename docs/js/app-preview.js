@@ -36,7 +36,8 @@ function renderPreview() {
     if (!evt) return;
     checkClockSkew();
 
-    $('preview-title').textContent = evt.title;
+    renderCodeStatus();
+    $('preview-title').textContent = plainLabel(evt.title);
     $('preview-desc').textContent = evt.description || '';
     $('preview-start').textContent = startDisplay(evt);
     $('preview-count').textContent = evt.timeline.length + ' actions';
@@ -58,27 +59,7 @@ function renderPreview() {
         $('preview-duration').textContent = '0s';
     }
 
-    // Action list
-    const list = $('preview-actions');
-    list.innerHTML = '';
-    const startMs = new Date(evt.startTime).getTime();
-
-    for (const action of evt.timeline) {
-        const actionMs = action.timeMs ?? new Date(action.time).getTime();
-        const offsetSec = Math.round((actionMs - startMs) / 1000);
-        const mins = Math.floor(offsetSec / 60);
-        const secs = offsetSec % 60;
-
-        const li = document.createElement('li');
-        const borderColors = { normal: 'var(--accent-blue)', emphasis: 'var(--accent-gold)', alert: 'var(--accent-red)' };
-        li.style.borderLeftColor = borderColors[action.style] || borderColors.normal;
-        li.innerHTML = `
-            <span class="action-dot ${styleClass(action.style)}"></span>
-            <span class="action-time">${mins > 0 ? mins + ':' + String(secs).padStart(2,'0') : secs + 's'}</span>
-            <span>${escapeHtml(action.action)}</span>
-        `;
-        list.appendChild(li);
-    }
+    renderSteps(evt);
 
     // Briefing panel
     renderBriefing(evt.briefing, 'preview-briefing', false);

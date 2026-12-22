@@ -18,12 +18,7 @@ setHostBanner();
 // ═══════════════════════════════════════════════════════════════════════════
 
 // Input screen
-$('btn-load').addEventListener('click', () => {
-    if (loadFromString($('input-paste').value)) {
-        state.previewReturnTo = 'input';
-        transitionTo('preview');
-    }
-});
+$('btn-load').addEventListener('click', () => loadFromString($('input-paste').value));
 
 function loadDemo() {
     createDemoEvent();
@@ -82,10 +77,7 @@ $('event-file-input').addEventListener('change', (e) => {
                 await loadDraft((await draftManager.saveDraft(draft)).id);
                 return;
             }
-            if (loadFromString(text)) {
-                state.previewReturnTo = 'input';
-                transitionTo('preview');
-            }
+            await loadFromString(text);
         }).catch(err => {
             $('input-error').textContent = 'Could not read file: ' + friendlyError(err.message);
         });
@@ -93,7 +85,7 @@ $('event-file-input').addEventListener('change', (e) => {
     }
 });
 
-$('btn-scan-qr').addEventListener('click', openQRScanner);
+$('btn-scan-qr').addEventListener('click', () => openQRScanner());
 $('btn-qr-close').addEventListener('click', closeQRScanner);
 
 $('btn-create').addEventListener('click', () => {
@@ -109,6 +101,21 @@ $('btn-start-practice').addEventListener('click', () => {
 $('btn-preview-back').addEventListener('click', () => {
     transitionTo(state.previewReturnTo);
 });
+
+// Check a code
+$('btn-check-code').addEventListener('click', () => transitionTo('check'));
+$('btn-check-scan').addEventListener('click', () => openQRScanner(true));
+$('btn-check-paste').addEventListener('click', () => showCheckResult($('check-paste').value));
+$('btn-check-show').addEventListener('click', showCheckedEvent);
+$('btn-check-back').addEventListener('click', () => transitionTo('input'));
+
+// A code holding several scripts
+$('btn-whole-back').addEventListener('click', () => transitionTo('input'));
+
+// The question before going live with a code whose status is a warning
+$('btn-code-warning-go').addEventListener('click', () => answerCodeWarning(true));
+$('btn-code-warning-back').addEventListener('click', () => answerCodeWarning(false));
+$('btn-code-warning-close').addEventListener('click', () => answerCodeWarning(false));
 
 // Practice screen
 $('speed-slider').addEventListener('input', (e) => {
@@ -159,15 +166,13 @@ $('btn-go-live').addEventListener('click', async () => {
             $('preview-banner').scrollIntoView({ behavior: 'smooth', block: 'center' });
             return;
         }
+        if (!(await confirmCodeWarning())) return;
         if (!(await askConfirm('This event was set for ' + startDisplay(evt) + '. '
             + 'Restart it on this phone, 1 minute from now? Other phones are not affected.',
             'Restart in 1 minute', 'Cancel'))) {
             return;
         }
-        state.event = rebaseEventToNow(evt);
-        // Same event with its clock moved: it stays tied to its locked code,
-        // so sharing from here sends the original, never a plain copy.
-        if (state.protectedSource && state.protectedSource.event === evt) state.protectedSource.event = state.event;
+        adoptRestart(rebaseEventToNow(evt));
         state.actionMeta = null; // recompute from the rebased timeline
         renderPreview();
     } else {
@@ -184,10 +189,17 @@ $('btn-go-live').addEventListener('click', async () => {
             $('preview-banner').scrollIntoView({ behavior: 'smooth', block: 'center' });
             return;
         }
+        if (!(await confirmCodeWarning())) return;
     }
     // Phase D: run the "Session Ready?" preflight before entering Live. The
     // confirm tap is a fresh user gesture, so enterLive still unlocks audio.
-    showPreflight(state.event, () => transitionTo('live'));
+    const checked = state.event;
+    showPreflight(checked, () => {
+        // Another code was opened meanwhile: it has not been through these checks
+        if (state.event !== checked) return;
+        joinCurrentCode();
+        transitionTo('live');
+    });
 });
 
 $('btn-practice-stop').addEventListener('click', () => {
@@ -663,8 +675,8 @@ $('btn-share-app').addEventListener('click', function() {
 $('btn-clear-phone').addEventListener('click', clearThisPhone);
 
 // ─── Clear This Phone ────────────────────────────────────────────────────────
-// Removes everything the app stored here: both IndexedDB databases (drafts,
-// packs, My Voice recordings) and every localStorage key the app or its test
+// Removes everything the app stored here: the IndexedDB databases (drafts,
+// packs, My Voice recordings, event keys) and every localStorage key the app or its test
 // pages wrote. Databases go first and settings last, so a wipe that is waiting
 // on another tab never leaves settings pointing at missing data.
 
@@ -682,7 +694,8 @@ function deleteAppDatabase(name, onBlocked) {
 async function clearThisPhone() {
     const ok = await askConfirm(
         'This deletes everything Conductor has saved here: drafts, imported packs, ' +
-        'My Voice recordings, settings and saved test results. It cannot be undone.\n\n' +
+        'My Voice recordings, event keys, the events this phone joined, settings and saved test results. ' +
+        'Without its key, an event you made can no longer be signed with the same badge. It cannot be undone.\n\n' +
         'Not cleared: browser history, files you downloaded, and Conductor opened another way. ' +
         'A browser tab, a Home Screen icon and a downloaded copy each keep their own data, ' +
         'so clear each one you have used.',
@@ -694,7 +707,7 @@ async function clearThisPhone() {
     btn.disabled = true;
     status.textContent = 'Clearing…';
     try {
-        await Promise.all([draftManager.close(), packManager.close()]);
+        await Promise.all([draftManager.close(), packManager.close(), eventKeys.close()]);
         const blocked = () => {
             status.textContent = 'Not finished yet. Close every other Conductor tab or window; ' +
                 'clearing completes as soon as they close.';
@@ -702,6 +715,7 @@ async function clearThisPhone() {
         await Promise.all([
             deleteAppDatabase(DRAFT_DB_NAME, blocked),
             deleteAppDatabase(RPM_DB_NAME, blocked),
+            deleteAppDatabase(EVENT_KEY_DB_NAME, blocked),
         ]);
     } catch (e) {
         status.textContent = 'Could not clear this phone. Clear this site’s data in your browser settings instead.';
@@ -816,14 +830,8 @@ let hashAsk = 0, hashRestore = null;
 window.addEventListener('hashchange', () => {
     const oldHash = lastHash;
     lastHash = location.hash;
-    const open = () => {
-        if (loadFromHash()) {
-            state.previewReturnTo = 'input';
-            transitionTo('preview');
-        }
-    };
     const mode = state.mode;
-    if (mode !== 'live' && mode !== 'practice') { open(); return; }
+    if (mode !== 'live' && mode !== 'practice') { loadFromHash(); return; }
     // Mid-run, only a v1 event link can interrupt (it asks first). Any other
     // hash, an #anchor or an old unprefixed code, is ignored: never swapped in.
     if (!/^#v1[a-z]?_/.test(location.hash)) return;
@@ -840,7 +848,7 @@ window.addEventListener('hashchange', () => {
                 // Stop first, so a broken link shows its error on Input and a
                 // locked one asks for its password with nothing still playing.
                 transitionTo('input');
-                open();
+                loadFromHash();
                 return;
             }
             try { history.replaceState(history.state, '', restore || (location.pathname + location.search)); } catch (e) {}
@@ -900,44 +908,42 @@ Promise.all([packManager.listPacks(), draftManager.listDrafts()])
  * After a reload, put back the event this tab had loaded (see LOADED_KEY) on
  * Preview — never straight into Live. A locked code asks for its password
  * again. A code that no longer parses is dropped with the normal error.
- * Returns true if it navigated to Preview.
+ * Resolves to true if it opened something.
  */
-function restoreLoadedEvent() {
+async function restoreLoadedEvent() {
     const saved = readLoadedCode();
     if (!saved) return false;
-    const stored = saved.code;
-    if (stored === 'demo') {
-        createDemoEvent();
-    } else if (!loadFromString(stored)) {
-        // A locked code has its password prompt up over the input screen
-        // (unlock navigates, cancel drops the key); anything else is dead.
-        if ($('password-overlay').style.display !== 'flex') clearLoadedCode();
-        return false;
+    if (saved.code === 'demo') {
+        loadDemo();
+        return true;
     }
-    state.previewReturnTo = 'input';
-    transitionTo('preview');
-    return true;
+    if (await loadFromString(saved.code)) return true;
+    // A locked code has its password prompt up over the input screen
+    // (unlock navigates, cancel drops the key); anything else is dead.
+    if (state.mode === 'input' && $('password-overlay').style.display !== 'flex') clearLoadedCode();
+    return false;
 }
+
+// Forget joined events and event keys that are past their time.
+joined.purge();
+eventKeys.purge().catch(() => {}); // no storage: there are no keys either
 
 // On page load. A code this tab loaded under the current hash is newer than
 // the hash itself (see LOADED_KEY), so it skips the hash load.
-if (!readLoadedCode() && loadFromHash()) {
-    state.previewReturnTo = 'input';
-    transitionTo('preview');
-} else if (new URLSearchParams(location.search).has('demo')) {
-    // Arriving from start.html "Use It Now" — go straight to demo
-    createDemoEvent();
-    persistLoadedCode('demo');
-    state.previewReturnTo = 'input';
-    transitionTo('preview');
-    // Clean URL without reload
-    history.replaceState(null, '', location.pathname);
-    lastHash = location.hash;
-} else if (!restoreLoadedEvent()) {
-    // On input screen by default — render draft list + pack hint
-    renderDraftList();
-    updateInputLayout();
-}
+(async function openAtLaunch() {
+    if (!readLoadedCode() && await loadFromHash()) return;
+    if (new URLSearchParams(location.search).has('demo')) {
+        // Arriving from start.html "Use It Now" — go straight to demo
+        loadDemo();
+        // Clean URL without reload
+        history.replaceState(null, '', location.pathname);
+        lastHash = location.hash;
+    } else if (!(await restoreLoadedEvent()) && state.mode === 'input') {
+        // On input screen by default — render draft list + pack hint
+        renderDraftList();
+        updateInputLayout();
+    }
+})();
 
 // @standalone-strip-begin  (build-standalone.py and buildBundledHTML drop
 // everything up to the end marker: a standalone copy has no sw.js beside it)

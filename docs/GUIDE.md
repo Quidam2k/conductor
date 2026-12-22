@@ -10,7 +10,7 @@ Short answers. Button names are written exactly as they appear in the app.
 
 **If you are running an event:** [make one](#how-do-i-make-an-event) · [change the time](#how-do-i-change-the-time) · [send it](#how-do-i-send-it-to-people) · [no signal](#how-do-i-send-it-to-someone-with-no-signal) · [computer to phone](#how-do-i-move-it-from-my-computer-to-my-phone) · [record my voice](#how-do-i-record-my-own-voice) · [other voices and sounds](#how-do-i-use-someone-elses-voice-or-a-sound-effect) · [repeat it](#how-do-i-make-it-repeat) · [speaker plays clips](#how-do-i-make-a-speaker-play-clips-while-people-act) · [password](#how-do-i-put-a-password-on-it) · [privacy](#is-my-event-private)
 
-**If you are joining one:** [join](#how-do-i-join-an-event) · [Home Screen](#how-do-i-put-conductor-on-my-home-screen) · [rehearse](#how-do-i-rehearse) · [arrive late](#what-if-i-arrive-late) · [locked phone](#what-if-my-phone-is-locked) · [no sound](#why-is-there-no-sound) · [small text](#how-do-i-make-the-text-bigger)
+**If you are joining one:** [join](#how-do-i-join-an-event) · [whose code is it?](#is-this-really-my-organizers-code) · [Home Screen](#how-do-i-put-conductor-on-my-home-screen) · [rehearse](#how-do-i-rehearse) · [arrive late](#what-if-i-arrive-late) · [locked phone](#what-if-my-phone-is-locked) · [no sound](#why-is-there-no-sound) · [small text](#how-do-i-make-the-text-bigger)
 
 ### How do I make an event?
 
@@ -102,6 +102,24 @@ Conductor does not send your event to a server, and there are no accounts or tra
 ### How do I join an event?
 
 See [Joining an Event](#joining-an-event-for-participants). In short: tap the link, or open Conductor and tap **Scan QR Code**, or paste the code and tap **Load Event**.
+
+### Is this really my organizer's code?
+
+The top of the preview says where a code comes from. An organizer can **sign** an event. It then has a **badge** of four words, said as two pairs, such as "Crimson Falcon, Quiet Harbor".
+
+- **The first time:** compare all four words with the ones your organizer announced, out loud or in a group you already know. Do not go by a badge printed next to the code: whoever made the code could print that too. If they match, tap **This Is My Event**. Going live does the same. Practice does not.
+- **After that:** a code from the same event says **Signed by the same event you joined**. You do not have to compare the words again.
+- **NOT from the event you joined:** it was signed with another key. The app shows both badges and asks once more before going live. If the one you joined was the wrong one, tap **I joined the wrong one: switch to this badge**.
+- **Not signed:** the code can't show who made it. That is normal: every link made before signing looks like this, and older copies of Conductor drop the signature. If your organizer announced a badge, ask them for a copy that carries it.
+- **Older copy**, or **two different copies with the same version number:** ask your organizer which one to use.
+
+Below that, **What this phone will say** lists the exact words of every step, so you can read them before you take part.
+
+**What a badge can't tell you.** It shows that two codes were made with the same key. It does not show that the person holding the key means well, and there is no way to cancel a stolen key. It does not cover recordings, which come from a voice pack. A copied website can show any badge it likes, so scan from inside the Conductor you already have.
+
+**What your phone keeps.** For an event you joined: its key, its badge, fingerprints of its name and scripts, and dates. It is removed when you open Conductor more than a day after the event ended, and by **Clear This Phone**. Until then, someone holding your phone and the event's code could tell that you joined it.
+
+To find out what any other QR code or link is, tap **Check a Code** on the Home screen. It explains the code in words and opens nothing.
 
 ### How do I put Conductor on my Home Screen?
 
