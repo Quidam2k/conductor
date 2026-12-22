@@ -1933,14 +1933,14 @@ let _askResolve = null;
 function dismissConfirm() {
     if (_askResolve) _askResolve(false);
 }
-function askConfirm(message, yesLabel = 'OK', noLabel = 'Cancel') {
+function askConfirm(message, yesLabel = 'OK', noLabel = 'Cancel', focusNo = false) {
     dismissConfirm();
     const box = $('app-confirm');
     $('app-confirm-msg').textContent = message;
     $('app-confirm-yes').textContent = yesLabel;
     $('app-confirm-no').textContent = noLabel;
     box.style.display = 'flex';
-    $('app-confirm-yes').focus();
+    $(focusNo ? 'app-confirm-no' : 'app-confirm-yes').focus();
     return new Promise(resolve => {
         const done = (v) => {
             box.style.display = 'none';
@@ -6622,9 +6622,13 @@ async function importPackFromFile(file, statusEl = $('import-status')) {
         }
         const arrayBuffer = await file.arrayBuffer();
 
-        const incoming = await packManager.peekManifest(arrayBuffer);
+        const peek = await packManager.peekPack(arrayBuffer);
+        const incoming = peek && peek.manifest;
         const wasInstalled = incoming && await packManager.getPackInfo(incoming.id);
         if (wasInstalled) {
+            if (peek.missingCues.length > 0) {
+                throw new Error(incompleteUpdateMessage(incoming, peek.missingCues));
+            }
             const cues = (n) => n + (n === 1 ? ' cue' : ' cues');
             const had = cues(wasInstalled.cueCount);
             const gets = cues(Object.keys(incoming.cues).length);
@@ -6636,7 +6640,7 @@ async function importPackFromFile(file, statusEl = $('import-status')) {
                   `and puts this copy (${gets}) in their place.`
                 : `Replace "${wasInstalled.name}" (${had}) with "${incoming.name}" (${gets})? ` +
                   'Its sounds will change for every event that uses it.',
-            mine ? 'Delete mine' : 'Replace', mine ? 'Keep mine' : 'Keep existing');
+            mine ? 'Delete mine' : 'Replace', mine ? 'Keep mine' : 'Keep existing', true);
             if (!yes) {
                 statusEl.className = 'import-status';
                 statusEl.textContent = 'Kept the installed copy.';
@@ -6647,6 +6651,7 @@ async function importPackFromFile(file, statusEl = $('import-status')) {
 
         const { manifest, validation, missingCues, badEvents } =
             await packManager.importPackWithValidation(arrayBuffer, (msg) => {
+                refuseWhileLive(); // unpacking takes a while: an event may have started
                 statusEl.textContent = msg;
             });
         const loaded = await packManager.ensurePackLoaded(manifest.id);

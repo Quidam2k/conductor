@@ -185,20 +185,48 @@ async function extractZipFile(zipBuffer, entry, maxBytes = RPM_MAX_FILE_BYTES) {
 }
 
 /**
+ * The files of a zip by name. The last of two with one name wins, and an
+ * empty file counts as absent.
+ * @param {Array<{name: string, uncompressedSize: number}>} entries
+ * @returns {Map<string, Object>} name → entry
+ */
+function zipFilesByName(entries) {
+    const files = new Map(entries.map(entry => [entry.name, entry]));
+    for (const [name, entry] of files) if (!entry.uncompressedSize) files.delete(name);
+    return files;
+}
+
+/**
+ * Why an update that lacks some of its own audio is refused: it would erase
+ * sounds that are on this phone and put nothing in their place.
+ * @param {Object} manifest - The incoming pack's
+ * @param {string[]} missingCues
+ * @returns {string}
+ */
+function incompleteUpdateMessage(manifest, missingCues) {
+    return `Kept the installed copy. This "${manifest.name}" has no audio for ${missingCues.length} of its ` +
+        `${Object.keys(manifest.cues).length} sounds: ` + missingCues.slice(0, 5).map(id => id.slice(0, 40)).join(', ') +
+        (missingCues.length > 5 ? ` and ${missingCues.length - 5} more` : '') + '.';
+}
+
+/**
  * Check an untrusted manifest and tidy its display fields in place.
  * Pack ids may be anything a person would type, except a colon (audio is
- * stored under "packId:cueId") or a leading "__" (built-in voices).
+ * stored under "packId:cueId") or a leading "__" (built-in voices). Older
+ * builds took a colon, so a pack installed under such an id can be updated.
  * @param {*} manifest - Parsed manifest.json
+ * @param {string[]} [installedIds]
  * @returns {Object} The same manifest
  * @throws {Error} "Invalid pack: ..."
  */
-function checkPackManifest(manifest) {
+function checkPackManifest(manifest, installedIds = []) {
     const isObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
     const bad = (why) => new Error('Invalid pack: ' + why);
 
     if (!isObject(manifest)) throw bad('manifest.json is not an object');
     if (!manifest.id || typeof manifest.id !== 'string') throw bad('manifest missing "id"');
-    if (manifest.id.length > 100 || /[:\u0000-\u001f]/.test(manifest.id) || manifest.id.startsWith('__')) {
+    if (manifest.id.length > 100 || /[\u0000-\u001f]/.test(manifest.id) || manifest.id.startsWith('__') ||
+        (manifest.id.includes(':') && !installedIds.includes(manifest.id))) {
         throw bad('"id" must be 100 characters or less, with no colon and no leading "__"');
     }
     if (!manifest.name || typeof manifest.name !== 'string') throw bad('manifest missing "name"');
@@ -298,6 +326,21 @@ function idbGetAll(db, store, range) {
 }
 
 /**
+ * Get all keys from an IDB store.
+ * @param {IDBDatabase} db
+ * @param {string} store
+ * @returns {Promise<Array>}
+ */
+function idbGetAllKeys(db, store) {
+    return new Promise((resolve, reject) => {
+        const tx = db.transaction(store, 'readonly');
+        const req = tx.objectStore(store).getAllKeys();
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+    });
+}
+
+/**
  * Resolve when a write transaction commits. Listens for "abort", not "error":
  * a full disk can end a transaction with no "error" event, and tx.error is not
  * set yet when one does fire.
@@ -318,6 +361,27 @@ function idbCommitted(tx) {
  */
 function packKeyRange(packId) {
     return IDBKeyRange.bound(packId + ':', packId + ';', false, true); // ";" follows ":"
+}
+
+/**
+ * Delete a pack's audio and events, sparing any installed pack whose own id
+ * starts "packId:" (older builds allowed a colon), since its keys do too.
+ * @param {IDBTransaction} tx
+ * @param {string} packId
+ * @param {string[]} installedIds
+ */
+function deletePackRecords(tx, packId, installedIds) {
+    const spared = installedIds.map(id => id + ':').filter(p => p.startsWith(packId + ':') && p !== packId + ':').sort();
+    for (const name of [RPM_STORE_AUDIO, RPM_STORE_EVENTS]) {
+        const store = tx.objectStore(name);
+        let from = packId + ':';
+        for (const prefix of spared) {
+            if (prefix < from) continue; // inside the one before it
+            store.delete(IDBKeyRange.bound(from, prefix, false, true));
+            from = prefix.slice(0, -1) + ';';
+        }
+        store.delete(IDBKeyRange.bound(from, packId + ';', false, true));
+    }
 }
 
 // ─── Resource Pack Manager ──────────────────────────────────────────────────
@@ -394,19 +458,30 @@ function createResourcePackManager() {
         } catch (e) {
             throw new Error('Invalid pack: manifest.json is not valid JSON');
         }
-        return checkPackManifest(manifest);
+        const hasColon = manifest && typeof manifest.id === 'string' && manifest.id.includes(':');
+        return checkPackManifest(manifest, hasColon ? await idbGetAllKeys(await ensureDB(), RPM_STORE_MANIFESTS) : []);
     }
 
     /**
-     * Extract just the manifest from a zip without importing.
-     * Returns null if the zip or its manifest would not import.
+     * Read a zip's manifest, and which of its cues have no audio, without
+     * importing. Returns null if the zip or its manifest would not import.
+     * @returns {Promise<{manifest: Object, missingCues: string[]}|null>}
      */
-    async function peekManifest(arrayBuffer) {
+    async function peekPack(arrayBuffer) {
         try {
-            return await readManifest(arrayBuffer, parseZipCentralDirectory(arrayBuffer));
+            const entries = parseZipCentralDirectory(arrayBuffer);
+            const manifest = await readManifest(arrayBuffer, entries);
+            const files = zipFilesByName(entries);
+            return { manifest, missingCues: Object.keys(manifest.cues).filter(id => !files.has(manifest.cues[id])) };
         } catch (e) {
             return null;
         }
+    }
+
+    /** Just the manifest from a zip, or null if it would not import. */
+    async function peekManifest(arrayBuffer) {
+        const peek = await peekPack(arrayBuffer);
+        return peek && peek.manifest;
     }
 
     /**
@@ -422,10 +497,11 @@ function createResourcePackManager() {
     /**
      * Import a pack: check the zip and manifest, extract audio and bundled
      * events, then store it all in one transaction, so a pack that fails any
-     * check leaves nothing behind.
+     * check leaves nothing behind. An update must hold all of its audio; a
+     * first import may lack some.
      *
      * @param {ArrayBuffer} arrayBuffer - The zip file contents
-     * @param {function(string): void} [onProgress]
+     * @param {function(string): void} [onProgress] - Throw from it to stop the import
      * @returns {Promise<{manifest: Object, validation: Object|null, missingCues: string[], badEvents: string[]}>}
      *          validation: event coverage, or null when no events are bundled;
      *          missingCues: cues whose audio file is not in the zip;
@@ -441,11 +517,7 @@ function createResourcePackManager() {
         // 2. Manifest
         const manifest = await readManifest(arrayBuffer, entries);
         await ensureDB(); // Validate DB access before extracting
-
-        const entryMap = new Map(); // zip filename → entry
-        for (const entry of entries) {
-            entryMap.set(entry.name, entry);
-        }
+        const entryMap = zipFilesByName(entries);
 
         // Only files a cue or event names are unpacked, so only they count.
         // Each naming counts, even when many share one file: every cue stores
@@ -528,6 +600,10 @@ function createResourcePackManager() {
         // 4. Store it all in one transaction
         progress('Storing in database...');
         const database = await ensureDB();
+        const installedIds = await idbGetAllKeys(database, RPM_STORE_MANIFESTS);
+        if (missingCues.length > 0 && installedIds.includes(manifest.id)) {
+            throw new Error(incompleteUpdateMessage(manifest, missingCues));
+        }
         const tx = database.transaction(
             [RPM_STORE_MANIFESTS, RPM_STORE_AUDIO, RPM_STORE_EVENTS],
             'readwrite'
@@ -536,8 +612,7 @@ function createResourcePackManager() {
         try {
             // Out with everything the old copy had, or cues and events the new
             // one dropped would linger
-            tx.objectStore(RPM_STORE_AUDIO).delete(packKeyRange(manifest.id));
-            tx.objectStore(RPM_STORE_EVENTS).delete(packKeyRange(manifest.id));
+            deletePackRecords(tx, manifest.id, installedIds);
 
             tx.objectStore(RPM_STORE_MANIFESTS).put(manifest);
             for (const [cueId, buffer] of audioData) {
@@ -586,14 +661,14 @@ function createResourcePackManager() {
      */
     async function deletePack(packId) {
         const database = await ensureDB();
+        const installedIds = await idbGetAllKeys(database, RPM_STORE_MANIFESTS);
         const tx = database.transaction(
             [RPM_STORE_MANIFESTS, RPM_STORE_AUDIO, RPM_STORE_EVENTS],
             'readwrite'
         );
         const committed = idbCommitted(tx);
         tx.objectStore(RPM_STORE_MANIFESTS).delete(packId);
-        tx.objectStore(RPM_STORE_AUDIO).delete(packKeyRange(packId));
-        tx.objectStore(RPM_STORE_EVENTS).delete(packKeyRange(packId));
+        deletePackRecords(tx, packId, installedIds);
         await committed;
         forgetPack(packId, null);
     }
@@ -1352,6 +1427,7 @@ function createResourcePackManager() {
     }
 
     return {
+        peekPack,
         peekManifest,
         importPack,
         importPackWithValidation,
