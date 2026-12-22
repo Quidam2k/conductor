@@ -185,6 +185,8 @@ function createDraftManager() {
             const read = store.get(toSave.id);
             read.onsuccess = () => {
                 const stored = read.result;
+                // The editor does not carry the date along; an event's scripts are listed by it
+                if (stored && stored.createdAt && !draft.createdAt) toSave.createdAt = stored.createdAt;
                 if (stored && seenEvent && draftEventText(stored) !== seenEvent) {
                     for (const f of DRAFT_EVENT_FIELDS) {
                         // No `signing` means a draft from before signing: nobody chose that

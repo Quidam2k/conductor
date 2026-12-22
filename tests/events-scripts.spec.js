@@ -437,6 +437,14 @@ test('an old draft stays unsigned until it is edited, and loses nothing', async 
     expect(saved).toMatchObject(kept);
     expect(saved.signing).toBeUndefined();
 
+    // Its 45 seconds are in the list for this script only
+    const seconds = page.locator('#ed-time-window option[value="45"]');
+    await expect(seconds).toHaveCount(1);
+    await h.goHome(page);
+    await page.click('#btn-create');
+    await h.onScreen(page, 'screen-editor-info');
+    await expect(seconds).toHaveCount(0);
+
     await h.goHome(page);
     await h.openDraft(page, 'Made in spring');
     await page.fill('#ed-description', 'New words');
