@@ -72,13 +72,6 @@ async function hashText(text) {
 
 // ─── Event names ────────────────────────────────────────────────────────────
 
-// Finds everything that cannot be seen: control characters, direction marks,
-// blank letters, joiners. An emoji matches whole first (group 1), because the
-// joiners inside a family emoji are ordinary.
-const EMOJI_OR_HIDDEN = new RegExp(
-    '(\\p{Extended_Pictographic}(?:\\p{Emoji_Modifier}|[\\uFE0E\\uFE0F]|\\u200D(?=\\p{Extended_Pictographic}))*|[0-9#*]\\uFE0F?\\u20E3)' +
-    '|[\\p{Cc}\\p{Default_Ignorable_Code_Point}\\u2028\\u2029\\u2800\\uFFF9-\\uFFFB]', 'gu');
-
 function hasHiddenChars(value) {
     return Array.from(value.matchAll(EMOJI_OR_HIDDEN)).some(m => !m[1]);
 }

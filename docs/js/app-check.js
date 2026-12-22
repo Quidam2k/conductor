@@ -115,8 +115,7 @@ function make(tag, cls, text) {
 /** Text from a code, fit to show as a label: on one line, nothing hidden or
  *  turned around in it, and not endless. */
 function plainLabel(value, max = 200) {
-    const chars = Array.from(String(value ?? '').replace(/\s+/g, ' ')
-        .replace(EMOJI_OR_HIDDEN, (c, emoji) => emoji || '').trim());
+    const chars = Array.from(oneLine(value));
     return chars.length > max ? chars.slice(0, max).join('') + '…' : chars.join('');
 }
 

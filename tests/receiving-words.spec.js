@@ -120,3 +120,46 @@ test('a step cannot borrow a voice line of the app\'s own under a reserved pack 
         expect(await page.evaluate(b => validateLocalEvent(b).timeline[0].pack, event(steps))).toBe(null);
     }
 });
+
+test('characters that cannot be seen are not spoken either, by any voice', async ({ page }) => {
+    const tags = [...'stay here'].map(c => String.fromCodePoint(0xE0000 + c.charCodeAt(0))).join('');
+    const hidden = { 'tag letters': 'Leave' + tags, 'zero-width space': 'Le\u200Bave', 'soft hyphen': 'Lea\u00ADve', 'blank letters': 'Leave\u3164\u3164', 'direction marks': '\u2066Leave\u2069\u202E' };
+    const shown = ['Get ready to leave', 'Leave!'];
+    for (const [what, action] of Object.entries(hidden)) {
+        await openLink(page, unsigned(event([{ action }])));
+        expect(await page.locator('#preview-actions .said').allTextContents(), what).toEqual(shown);
+        const said = await page.evaluate(() => {
+            const e = state.event, a = e.timeline[0];
+            const meta = computeActionMeta(e.timeline, 10);
+            const phone = [];
+            speechSynthesis.speak = (u) => phone.push(u.text);
+            // No robot voice at all: the phone's own voice says both lines
+            const live = createAudioService();
+            live.initialize();
+            phone.length = 0;
+            for (const sec of [11, 10, 1, 0]) live.announceAction(a, sec, 10);
+            return {
+                robot: audio.robotLinesForTimeline(e.timeline, 10, meta, {}).map(l => l.text).filter(t => t !== 'Get ready').sort(),
+                track: audio.computeCueSchedule(e.timeline, 10, meta, a.timeMs - 60000, {}, (p) => p === '__robot', () => 1)
+                    .filter(c => c.kind === 'packCue').map(c => c.cueId.replace(/^\w+:/, '')),
+                phone,
+            };
+        });
+        expect(said, what).toEqual({ robot: shown, track: shown, phone: shown });
+    }
+    // The voice itself, whoever asks it: the same sound as the plain word
+    const [plain, ...others] = await lengths(page, ['Leave!', ...Object.values(hidden).slice(0, 4).map(t => t + '!')]);
+    for (const sec of others) expect(sec).toBe(plain);
+});
+
+test('emoji and accents are still said and shown as they were typed', async ({ page }) => {
+    const family = '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}';
+    await openLink(page, unsigned(event([{ action: family + ' hug' }, { action: 'Lève la main \u2764\uFE0F' }])));
+    expect(await page.locator('#preview-actions .said').allTextContents())
+        .toEqual(['Get ready to ' + family + ' hug', family + ' hug!', 'Get ready to lève la main \u2764\uFE0F', 'Lève la main \u2764\uFE0F!']);
+});
+
+test('a warning of hidden characters only is no warning of its own', async ({ page }) => {
+    await openLink(page, unsigned(event([{ action: 'Wave' }], { leadIn: '\u{E0073}\u{E0074}' })));
+    await expect(page.locator('#preview-actions')).toContainText('Get ready to wave');
+});

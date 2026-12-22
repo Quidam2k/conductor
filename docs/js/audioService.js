@@ -506,7 +506,7 @@ function createAudioService() {
      * custom lead-in is already the short form.
      */
     function shortNoticeText(eventDefaults = {}) {
-        return cleanLeadIn(eventDefaults.leadIn) || 'Get ready';
+        return spokenLine(cleanLeadIn(eventDefaults.leadIn) || 'Get ready');
     }
     function triggerWords(action) {
         return (action.action || 'Go') + '!';
