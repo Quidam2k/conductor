@@ -59,6 +59,7 @@ function codeFromLink(text) {
  * @returns {Promise<boolean>} true once it is on screen
  */
 async function loadFromString(input) {
+    endPasswordPrompt(); // about a code from before this one
     const trimmed = codeFromLink(input).trim();
     if (!trimmed) {
         $('input-error').textContent = 'Please paste an event code, JSON, or text-format event.';
@@ -102,6 +103,7 @@ async function loadFromHash() {
         // A broken event link says so; ordinary #anchors stay quiet. (In live
         // or practice the hashchange handler has already asked to stop.)
         if (hash.startsWith('v1_')) {
+            endPasswordPrompt();
             if (state.mode !== 'input') transitionTo('input');
             $('input-error').textContent = friendlyError(e.message);
         }
@@ -267,7 +269,17 @@ function closeQRScanner() {
 // Password Prompt (encrypted events)
 // ═══════════════════════════════════════════════════════════════════════════
 
+/** Ends the prompt that is up, if any. */
+let _endPrompt = null;
+
+/** Take the password question down. An unlock still running comes to nothing. */
+function endPasswordPrompt() {
+    if (_endPrompt) _endPrompt();
+}
+
 /**
+ * One prompt at a time: a cancel, a newer prompt or any other code that is
+ * opened ends this one, also while it is unlocking.
  * onSuccess(embedded, encryptedData) gets the locked code back with the event:
  * sharing it on sends that same code (see getShareEncoded) instead of a plain
  * one. The password itself is not kept.
@@ -276,7 +288,13 @@ function showPasswordPrompt(encryptedData, onSuccess, onCancel) {
     const overlay = $('password-overlay');
     const input = $('pwd-input');
     const error = $('pwd-error');
+    const unlock = $('btn-pwd-unlock');
+    let ended = false;
 
+    endPasswordPrompt();
+    openTurn++; // a code still being checked is older than this one
+    _endPrompt = end;
+    unlock.disabled = false;
     input.value = '';
     error.textContent = '';
     overlay.style.display = 'flex';
@@ -284,7 +302,19 @@ function showPasswordPrompt(encryptedData, onSuccess, onCancel) {
     // Auto-focus after a tick so trapFocus doesn't override
     setTimeout(() => input.focus(), 50);
 
+    function end() {
+        ended = true;
+        _endPrompt = null;
+        overlay.style.display = 'none';
+        releaseFocus();
+        unlock.removeEventListener('click', tryUnlock);
+        $('btn-pwd-cancel').removeEventListener('click', cancel);
+        $('btn-pwd-close').removeEventListener('click', cancel);
+        input.removeEventListener('keydown', onKeyDown);
+    }
+
     async function tryUnlock() {
+        if (unlock.disabled) return; // Enter pressed again while it works
         const password = input.value;
         if (!password) {
             error.textContent = 'Enter a password.';
@@ -292,26 +322,23 @@ function showPasswordPrompt(encryptedData, onSuccess, onCancel) {
             return;
         }
         error.textContent = 'Decrypting...';
-        $('btn-pwd-unlock').disabled = true;
+        unlock.disabled = true;
         try {
             const embedded = await decodeEventEncrypted(encryptedData, password);
-            overlay.style.display = 'none';
-            releaseFocus();
-            cleanup();
+            if (ended) return;
+            end();
             onSuccess(embedded, encryptedData);
         } catch (e) {
+            if (ended) return;
             error.textContent = e.message === 'Wrong password' ? 'Wrong password — try again.' : e.message;
             input.value = '';
             input.focus();
-        } finally {
-            $('btn-pwd-unlock').disabled = false;
+            unlock.disabled = false;
         }
     }
 
     function cancel() {
-        overlay.style.display = 'none';
-        releaseFocus();
-        cleanup();
+        end();
         if (onCancel) onCancel();
     }
 
@@ -319,16 +346,7 @@ function showPasswordPrompt(encryptedData, onSuccess, onCancel) {
         if (e.key === 'Enter') { e.preventDefault(); tryUnlock(); }
     }
 
-    function cleanup() {
-        $('btn-pwd-unlock').removeEventListener('click', tryUnlock);
-        $('btn-pwd-cancel').removeEventListener('click', cancel);
-        $('btn-pwd-close').removeEventListener('click', cancel);
-        input.removeEventListener('keydown', onKeyDown);
-    }
-
-    // Clean up any previous listeners before adding new ones
-    cleanup();
-    $('btn-pwd-unlock').addEventListener('click', tryUnlock);
+    unlock.addEventListener('click', tryUnlock);
     $('btn-pwd-cancel').addEventListener('click', cancel);
     $('btn-pwd-close').addEventListener('click', cancel);
     input.addEventListener('keydown', onKeyDown);
@@ -489,12 +507,15 @@ function renderBriefing(briefing, containerId, collapsible) {
     const container = $(containerId);
     if (!container) return;
 
-    if (!briefing || Object.keys(briefing).length === 0) {
+    // Nothing of the event before this one may stay behind
+    const panel = collapsible ? container.querySelector('.briefing-panel') : container;
+    panel.textContent = '';
+    if (collapsible) container.querySelector('summary').textContent = 'Briefing';
+    if (!briefing || !Object.values(briefing).some(Boolean)) {
         container.style.display = 'none';
         return;
     }
 
-    const panel = collapsible ? container.querySelector('.briefing-panel') : container;
     let html = '<dl>';
 
     if (briefing.role) {
@@ -529,11 +550,8 @@ function renderBriefing(briefing, containerId, collapsible) {
     });
 
     // Update summary text for collapsible
-    if (collapsible) {
-        const summary = container.querySelector('summary');
-        if (summary && briefing.role) {
-            summary.textContent = 'Briefing — ' + briefing.role;
-        }
+    if (collapsible && briefing.role) {
+        container.querySelector('summary').textContent = 'Briefing — ' + briefing.role;
     }
 
     container.style.display = '';

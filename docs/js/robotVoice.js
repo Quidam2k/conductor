@@ -12,7 +12,7 @@
  *
  * Pure of DOM / speechSynthesis: all audio plumbing arrives through createRobotVoice opts.
  *
- * Requires: window.ROBOT_VOICE_GZ_B64 (lib/robot-voice.js), pako (lib/pako.min.js)
+ * Requires: window.ROBOT_VOICE_GZ_B64 (lib/robot-voice.js), pako (lib/pako.min.js), models.js
  */
 
 /**
@@ -37,10 +37,6 @@ function createRobotVoice(opts) {
     const ROBOT_VOICE_NAME = 'en/en-us';
     const ROBOT_SILENCE_THRESHOLD = 0.004;
     const ROBOT_TRIM_PAD_SEC = 0.015;
-
-    function _robotNormalise(text) {
-        return String(text).trim().replace(/\s+/g, ' ');
-    }
 
     function _robotYield() {
         return new Promise(r => setTimeout(r, 0));
@@ -142,6 +138,16 @@ function createRobotVoice(opts) {
         engineCalls = 0;
     }
 
+    /**
+     * A line the engine can only read as words. It gets the line as if typed on
+     * a command line, so one that starts with "-" would be an option, and "[["
+     * would start a list of sounds. A space in front, or between, changes
+     * nothing that is heard.
+     */
+    function wordsOnly(line) {
+        return ' ' + line.replace(/\[(?=\[)/g, '[ ');
+    }
+
     /** One engine call → WAV ArrayBuffer or null, recycling the instance on schedule. */
     function speakRaw(text, style) {
         // Lazily (re)build: on schedule, or after a rebuild that threw left
@@ -150,7 +156,7 @@ function createRobotVoice(opts) {
         if (!engine || engineCalls >= ROBOT_CALLS_PER_ENGINE) freshEngine();
         engineCalls++;
         try {
-            const ab = engine.speak(text, Object.assign(
+            const ab = engine.speak(wordsOnly(text), Object.assign(
                 { rawdata: 'arraybuffer', voice: ROBOT_VOICE_NAME, amplitude: 100 }, ROBOT_STYLES[style]));
             return (ab && ab.byteLength) ? ab : null;
         } catch (e) {
@@ -160,7 +166,7 @@ function createRobotVoice(opts) {
 
     function cueId(style, text) {
         _robotCheckStyle(style);
-        return style + ':' + _robotNormalise(text);
+        return style + ':' + spokenLine(text);
     }
 
     function key(style, text) {
@@ -171,7 +177,7 @@ function createRobotVoice(opts) {
     function synthToAudioBuffer(text, style, ctx) {
         if (!loadMs && !engine) throw new Error('robot voice not loaded');
         _robotCheckStyle(style);
-        const line = _robotNormalise(text);
+        const line = spokenLine(text);
         let ab = speakRaw(line, style);
         if (!ab) { freshEngine(); ab = speakRaw(line, style); } // broken instance: one retry on a fresh one
         if (!ab) return null;
@@ -196,16 +202,17 @@ function createRobotVoice(opts) {
      * Synthesize and register every unique line not already cached.
      * Never rejects: failures come back as {ok:false, error}.
      * @param {Array<{style:string, text:string}>} lines
-     * @returns {Promise<{ok:boolean, total:number, synthesized:number, cached:number, failed:number, ms:number, error?:string}>}
+     * @returns {Promise<{ok:boolean, total:number, synthesized:number, cached:number, failed:number, failedLines:Array<{style:string, text:string}>, ms:number, error?:string}>}
      */
     async function prepare(lines) {
         const t0 = Date.now();
         const unique = new Map();
         for (const l of lines || []) {
-            if (!_robotNormalise(l.text)) continue;
+            if (!spokenLine(l.text)) continue;
             unique.set(key(l.style, l.text), l);
         }
-        const result = { ok: false, total: unique.size, synthesized: 0, cached: 0, failed: 0, ms: 0 };
+        const result = { ok: false, total: unique.size, synthesized: 0, cached: 0, failed: 0, failedLines: [], ms: 0 };
+        const fail = (l) => { result.failed++; result.failedLines.push(l); };
         const finish = (extra) => Object.assign(result, { ms: Date.now() - t0 }, extra);
 
         try {
@@ -220,10 +227,10 @@ function createRobotVoice(opts) {
             if (opts.hasBuffer(k)) { result.cached++; continue; }
             try {
                 const buf = synthToAudioBuffer(l.text, l.style, ctx);
-                if (buf) { opts.registerBuffer(k, buf); result.synthesized++; } else result.failed++;
+                if (buf) { opts.registerBuffer(k, buf); result.synthesized++; } else fail(l);
             } catch (e) {
                 console.warn('Robot voice synth failed for "' + l.text + '":', e);
-                result.failed++;
+                fail(l);
             }
             await _robotYield();
         }

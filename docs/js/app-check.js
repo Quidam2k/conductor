@@ -14,18 +14,23 @@
  *     several scripts that it was picked from
  */
 function adoptCode(opened, { lockedCode = null, whole = null } = {}) {
-    // A question still open was about the event before this one
-    dismissConfirm();
-    answerCodeWarning(false);
+    endQuestions();
     state.event = embeddedEventToEvent(opened.event);
     // Text-format warnings, for the preview notice (never shared or saved)
     if (opened.event.parseWarnings) state.event.parseWarnings = opened.event.parseWarnings;
     state.codeSource = { event: state.event, opened, lockedCode, whole };
 }
 
+/** Another code is here: whatever is still being asked was about the one before. */
+function endQuestions() {
+    dismissConfirm();
+    answerCodeWarning(false);
+    endPasswordPrompt();
+}
+
 /**
- * The code state.event came from, or null for an event built in the editor or
- * taken from a pack: those are other objects, so they never inherit a badge.
+ * The code state.event came from, or null for an event built in the editor:
+ * that is another object, so it never inherits a badge.
  */
 function currentCode() {
     return state.event && state.codeSource && state.codeSource.event === state.event ? state.codeSource : null;
@@ -35,8 +40,8 @@ function currentCode() {
  * Stands in for an openCode result where there is no code text to check.
  * @param {EmbeddedEvent|null} event
  * @param {string|null} [origin] - 'demo' or 'restarted': made by this phone, so
- *     nobody's signature is missing from it. Null for typed text, which can
- *     come from anybody.
+ *     nobody's signature is missing from it. 'pack': from a voice pack. Null
+ *     for typed text. Those two can come from anybody.
  */
 function unsignedCopy(event, origin = null) {
     return { kind: 'script', state: 'unsigned', text: null, event, problem: null, origin };
@@ -76,6 +81,7 @@ async function showDecoded(embedded, { lockedCode = null, reloadAs = null } = {}
     eventKeys.noteSeen(opened).catch(() => {}); // no storage: there are no keys either
     if (turn !== openTurn || gen !== enterGen) return false;
 
+    endQuestions();
     if (opened.kind === 'several') {
         if (reloadAs) persistLoadedCode(reloadAs);
         else clearLoadedCode();
@@ -115,8 +121,7 @@ function make(tag, cls, text) {
 /** Text from a code, fit to show as a label: on one line, nothing hidden or
  *  turned around in it, and not endless. */
 function plainLabel(value, max = 200) {
-    const chars = Array.from(String(value ?? '').replace(/\s+/g, ' ')
-        .replace(EMOJI_OR_HIDDEN, (c, emoji) => emoji || '').trim());
+    const chars = Array.from(oneLine(value));
     return chars.length > max ? chars.slice(0, max).join('') + '…' : chars.join('');
 }
 
@@ -167,16 +172,21 @@ function drawBadge(el, facts, onReady = () => {}) {
     });
 }
 
-/** A badge with its label, and the event's name beside it. */
+/** A badge with its label. The event's name comes beside it once the badge is
+ *  there, never before: a stranger may have made it look like one. */
 function badgeBlock(label, opened) {
     const box = make('div', 'code-badge-block');
     box.append(make('p', 'code-small', label));
     const badge = make('p', 'code-badge');
-    drawBadge(badge, opened, ({ numbers }) => joined.setBadge(opened, numbers));
     box.append(badge);
-    const name = make('p', 'code-small', 'This code calls its event: ');
-    name.append(make('strong', 'code-name', opened.name));
-    box.append(name);
+    drawBadge(badge, opened, ({ numbers }) => {
+        joined.setBadge(opened, numbers);
+        const posing = looksLikeBadge(opened.name);
+        const name = make('p', 'code-small', posing ? 'The name this code gives its event looks like a badge, so it is not shown.'
+            : 'This code calls its event: ');
+        if (!posing) name.append(make('strong', 'code-name', opened.name));
+        box.append(name);
+    });
     return box;
 }
 
@@ -199,9 +209,11 @@ function signedText(signedAt, revision) {
 }
 
 /** codeStatus for anything adoptCode or the picker holds, or null when there
- *  is nothing to say (the built-in demo). */
+ *  is nothing to say: the built-in demo, and an event from a voice pack on a
+ *  phone that has joined no event it could be mistaken for. */
 function statusOf(opened) {
     if (opened.origin === 'demo') return null;
+    if (opened.origin === 'pack' && !joined.list().length) return null;
     if (opened.origin === 'restarted') {
         return {
             code: 'restarted', needsSecondTap: false, note: null, facts: {},
@@ -371,7 +383,7 @@ let _warningTimer = null;
 /** "Starts in 4 min 12 s (Thu, Dec 24, 4:00 PM PST)", by this phone's clock. */
 function startsText(evt) {
     const { timeStr } = formatLocalStart(evt);
-    const sec = Math.round((new Date(evt.startTime).getTime() - Date.now()) / 1000);
+    const sec = Math.round((beginsAtMs(evt) - Date.now()) / 1000);
     if (sec <= 0) return 'Started ' + humanizeMinutes(-sec / 60) + ' ago (' + timeStr + ')';
     const left = sec < 3600 ? (sec >= 60 ? Math.floor(sec / 60) + ' min ' : '') + sec % 60 + ' s' : humanizeMinutes(sec / 60);
     return 'Starts in ' + left + ' (' + timeStr + ')';
@@ -478,8 +490,15 @@ function linesOfStep(says, time) {
     return lines;
 }
 
-/** Offset from the start, as shown in the step list. */
+/** "2 min", "1 hr 5 min 10 s". */
+function spanText(sec) {
+    const parts = [[Math.floor(sec / 3600), 'hr'], [Math.floor(sec / 60) % 60, 'min'], [sec % 60, 's']];
+    return parts.filter(([n]) => n).map(([n, unit]) => n.toLocaleString('en-US') + ' ' + unit).join(' ');
+}
+
+/** Offset from the start time, as shown in the step list. */
 function stepTime(sec) {
+    if (sec < 0) return spanText(-sec) + ' before the start';
     const mins = Math.floor(sec / 60);
     return mins > 0 ? mins + ':' + String(sec % 60).padStart(2, '0') : sec % 60 + 's';
 }
@@ -498,8 +517,10 @@ function summaryText(evt, steps) {
     const parts = [countOf(steps.length, 'step'), countOf(spoken, 'spoken line')];
     if (recordings.size) parts.push(countOf(recordings.size, 'recording'));
     if (maps) parts.push(countOf(maps, 'map link'));
+    const early = Math.round((new Date(evt.startTime).getTime() - beginsAtMs(evt)) / 1000);
     return 'Conductor script: ' + parts.join(', ') + '. ' + (evt.repeatUntil || evt.repeatCount ? 'It repeats. ' : '')
-        + 'It starts ' + formatLocalStart(evt).timeStr + ' by this phone\'s clock.';
+        + 'It starts ' + formatLocalStart(evt).timeStr + ' by this phone\'s clock'
+        + (early > 0 ? ', ' + spanText(early) + ' before the start time given above.' : '.');
 }
 
 /** Draw the step list with the words under each step. */
@@ -528,6 +549,10 @@ function drawSteps(evt, hasCue) {
     $('preview-summary').textContent = summaryText(evt, steps);
 
     const notes = [];
+    if (steps.some(s => [s.says, ...s.later].some(l => l && l.cut))) {
+        notes.push('A step here has a line that is too long. Only its first ' + MAX_SPOKEN_CHARS.toLocaleString('en-US')
+            + ' characters or so are said, as shown.');
+    }
     if (steps.some(s => s.says && s.says.notice !== null)) {
         notes.push('If you join late, a warning may be cut to “' + plainLabel(audio.shortNoticeText({ leadIn: evt.leadIn })) + '”.');
     }
@@ -538,8 +563,7 @@ function drawSteps(evt, hasCue) {
 }
 
 /** The step list, again once it is known which recordings are on this phone. */
-async function renderSteps(evt) {
-    drawSteps(evt, () => false);
+async function renderStepsAgain(evt) {
     const packs = [...new Set(evt.timeline.filter(a => a.pack).map(a => a.pack))];
     if (!packs.length) return;
     const cues = new Map();
@@ -564,7 +588,7 @@ function renderWhole() {
     $('whole-count').textContent = opened.scripts.length ? severalScriptsNote(opened.scripts.length) + ' What each one calls itself:' : '';
     opened.scripts.forEach((script, index) => {
         const li = make('li');
-        li.append(wholeRow(script, index, opened.state === 'mixed'));
+        li.append(wholeRow(script, index));
         list.append(li);
     });
     whenShown(() => {
@@ -573,7 +597,7 @@ function renderWhole() {
 }
 
 /** One script to pick, with its own status. */
-function wholeRow(script, index, showName) {
+function wholeRow(script, index) {
     const status = statusOf(script);
     const btn = make('button', status.needsSecondTap ? 'loud' : '');
     btn.type = 'button';
@@ -584,7 +608,6 @@ function wholeRow(script, index, showName) {
         btn.append(make('span', '', formatLocalStart(evt).timeStr + ', ' + countOf(evt.timeline.length, 'step')));
     }
     btn.append(make('span', 'code-small', (status.needsSecondTap ? '⚠ ' : '') + status.line + (status.note ? ' ' + status.note : '')));
-    if (showName && script.name) btn.append(make('span', 'code-small', 'It calls its event: ' + script.name));
     if (script.event) btn.addEventListener('click', () => pickScript(index));
     else btn.disabled = true;
     return btn;

@@ -485,7 +485,7 @@ function createAudioService() {
      * (prepare + schedule + live) and the phone-speech fallback. The event's
      * leadIn / leadInAlone arrive in eventDefaults.
      */
-    function noticeLineText(action, groupTexts, eventDefaults = {}) {
+    function noticeWords(action, groupTexts, eventDefaults = {}) {
         const lead = cleanLeadIn(eventDefaults.leadIn) || DEFAULT_LEAD_IN;
         if (eventDefaults.leadInAlone === true) return lead;
         if (groupTexts && groupTexts.length >= 2) {
@@ -493,6 +493,9 @@ function createAudioService() {
             return lead + ' ' + parts.slice(0, -1).join(', ') + ' and ' + parts[parts.length - 1];
         }
         return lead + ' ' + String(action.fallbackText || action.action || '').toLowerCase();
+    }
+    function noticeLineText(action, groupTexts, eventDefaults) {
+        return spokenLine(noticeWords(action, groupTexts, eventDefaults));
     }
     /** True if a pack's recorded lead says the words this event warns with. */
     function leadFits(packId, eventDefaults) {
@@ -503,13 +506,19 @@ function createAudioService() {
      * custom lead-in is already the short form.
      */
     function shortNoticeText(eventDefaults = {}) {
-        return cleanLeadIn(eventDefaults.leadIn) || 'Get ready';
+        return spokenLine(cleanLeadIn(eventDefaults.leadIn) || 'Get ready');
     }
-    function triggerLineText(action) {
+    function triggerWords(action) {
         return (action.action || 'Go') + '!';
     }
-    function clipLineText(action) {
+    function triggerLineText(action) {
+        return spokenLine(triggerWords(action));
+    }
+    function clipWords(action) {
         return action.fallbackText || action.action || '';
+    }
+    function clipLineText(action) {
+        return spokenLine(clipWords(action));
     }
 
     /**
@@ -520,9 +529,10 @@ function createAudioService() {
      * @param {number} defaultNoticeSeconds
      * @param {Object|null} meta - this step's entry from computeActionMeta()
      * @param {Object} [eventDefaults={}]
-     * @returns {{isClip: boolean, line: string, notice: string|null, noticeSeconds: number, beeps: number[]|null}|null}
+     * @returns {{isClip: boolean, line: string, notice: string|null, noticeSeconds: number, beeps: number[]|null, cut: boolean}|null}
      *     line: said at the step's own time, unless a recording plays;
-     *     notice: the warning before it, null when it has none; null = a silent step
+     *     notice: the warning before it, null when it has none;
+     *     cut: one of the two was too long and ends early; null = a silent step
      */
     function stepLines(action, defaultNoticeSeconds, meta, eventDefaults = {}) {
         if (action.audioAnnounce === false) return null;
@@ -530,13 +540,16 @@ function createAudioService() {
         const noticeSeconds = action.noticeSeconds ?? defaultNoticeSeconds;
         const leadsGroup = meta ? meta.groupStartFlag : true;
         const wantNotice = !isClip && leadsGroup && noticeSeconds > 0 && action.announceActionName;
+        const groupTexts = meta ? meta.groupTexts : null;
         return {
             isClip,
             line: isClip ? clipLineText(action) : triggerLineText(action),
-            notice: wantNotice ? noticeLineText(action, meta ? meta.groupTexts : null, eventDefaults) : null,
+            notice: wantNotice ? noticeLineText(action, groupTexts, eventDefaults) : null,
             noticeSeconds,
             beeps: isClip ? null
                 : resolveCountdownBeeps(action, defaultNoticeSeconds, eventDefaults, meta ? meta.gapFromPrev : Infinity),
+            cut: isTooLongToSay(isClip ? clipWords(action) : triggerWords(action))
+                || (!!wantNotice && isTooLongToSay(noticeWords(action, groupTexts, eventDefaults))),
         };
     }
 

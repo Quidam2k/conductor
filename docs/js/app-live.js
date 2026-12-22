@@ -136,7 +136,10 @@ async function enterPractice() {
 function updatePracticeRehearsalNote() {
     const el = $('practice-rehearsal-note');
     if (!el) return;
-    if (state.bakedActive) {
+    if (state.bakedActive && noVoiceText()) {
+        el.textContent = noVoiceText();
+        el.className = 'practice-rehearsal-note plain';
+    } else if (state.bakedActive) {
         el.textContent = 'Pocket rehearsal — same audio the live event uses. Lock the screen and it keeps playing.';
         el.className = 'practice-rehearsal-note baked';
     } else if (bakeSkippedTooLong()) {
@@ -458,6 +461,7 @@ function audioDebugFriendly(mode) {
     if (missing) status = missing + (missing === 1 ? ' recording' : ' recordings') +
         (dbg.missingCues.every(m => m.tooLong) ? ' too long' : ' missing');
     else if (!b) status = 'getting audio ready…';
+    else if (b.ok && noVoiceText()) status = 'not every step has a voice on a locked phone';
     else if (b.ok) status = '✓';
     else if (b.reason === 'unsupported') status = 'keep the screen on';
     else if (b.reason === 'speed-changed') status = 'pocket audio off at this speed';
@@ -964,14 +968,21 @@ async function preloadEventPacks(evt, context) {
     // the Sound check details.
     let robot;
     try {
-        const lines = audio.robotLinesForTimeline(
-            evt.timeline, evt.defaultNoticeSeconds,
-            computeActionMeta(evt.timeline, evt.defaultNoticeSeconds),
+        const meta = computeActionMeta(evt.timeline, evt.defaultNoticeSeconds);
+        const linesOf = (steps) => audio.robotLinesForTimeline(
+            steps, evt.defaultNoticeSeconds, meta,
             { defaultCountdown: evt.defaultCountdown,
               defaultCountdownSeconds: evt.defaultCountdownSeconds,
               defaultMode: evt.defaultMode, leadIn: evt.leadIn, leadInAlone: evt.leadInAlone },
             (packId, cueId) => packManager.hasCue(packId, cueId));
+        const lines = linesOf(evt.timeline);
         robot = lines.length ? await robotVoice.prepare(lines) : { ok: true, total: 0 };
+        if (robot.failed) {
+            const lineId = (l) => robotVoice.cueId(l.style, l.text);
+            const failed = new Set(robot.failedLines.map(lineId));
+            robot.stepsWithoutVoice = [...new Set(evt.timeline
+                .filter(a => linesOf([a]).some(l => failed.has(lineId(l)))).map(a => a.action))];
+        }
         if (robotVoice.getLoadMs() !== null) robot.loadMs = robotVoice.getLoadMs();
     } catch (e) {
         robot = { ok: false, error: String((e && e.message) || e) };
@@ -990,6 +1001,20 @@ async function preloadEventPacks(evt, context) {
 /** "2 recordings are too long to keep in this phone's memory", no full stop. */
 function tooLongText(n) {
     return n + (n === 1 ? ' recording is' : ' recordings are') + ' too long to keep in this phone’s memory';
+}
+
+/**
+ * Which steps the robot voice could not read, for a run that plays the prepared
+ * track. Null when it read them all (or did not load at all: said elsewhere).
+ */
+function noVoiceText() {
+    const steps = (state.audioDebug && state.audioDebug.robot && state.audioDebug.robot.stepsWithoutVoice) || [];
+    if (!steps.length) return null;
+    const names = steps.slice(0, 3).map(name => '“' + (plainLabel(name, 40) || 'no name') + '”').join(', ');
+    return 'No voice on a locked phone for ' + (steps.length === 1 ? 'the step ' : 'the steps ') + names
+        + (steps.length > 3 ? ' and ' + (steps.length - 3) + ' more' : '')
+        + ': the robot voice can’t read ' + (steps.length === 1 ? 'it' : 'them')
+        + '. Keep the screen on to hear the phone’s own voice instead.';
 }
 
 /** Shared banner line for unresolvable cues. Returns null when all resolve. */

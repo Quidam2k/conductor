@@ -413,6 +413,77 @@ function capCountdown(seconds) {
     return [...seconds].sort((a, b) => b - a).slice(-MAX_COUNTDOWN_SEC);
 }
 
+// A link is data from anybody, so a field can hold anything JSON can. What the
+// app's own links hold passes through untouched. A number where text belongs,
+// or the other way round, is read as it always was. Anything else counts as
+// missing, so nothing after this has to ask what kind of value it got.
+
+/** Text, or the fallback. */
+function textOr(value, fallback = null) {
+    if (typeof value === 'string') return value;
+    return value && typeof value !== 'object' ? String(value) : fallback;
+}
+
+/** A number that can be counted with, or the fallback. */
+function numberOr(value, fallback = null) {
+    const n = typeof value === 'string' ? Number(value) : value;
+    return typeof n === 'number' && isFinite(n) ? n : fallback;
+}
+
+/** true or false (0 and 1 count too), or the fallback. */
+function yesNoOr(value, fallback) {
+    return value == null || typeof value === 'object' ? fallback : !!value;
+}
+
+/** A list with only the items `read` accepts, or null if it is no list. */
+function listOr(value, read) {
+    return Array.isArray(value) ? value.map(v => read(v)).filter(v => v !== null) : null;
+}
+
+/** One moment as text, from a date text or a number of milliseconds, or null. */
+function momentOr(value) {
+    const date = new Date(typeof value === 'number' ? value : textOr(value, ''));
+    if (isNaN(date.getTime())) return null;
+    return typeof value === 'number' ? date.toISOString() : textOr(value);
+}
+
+/** The briefing with only text in it, or null. */
+function briefingOr(value) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+    return Object.fromEntries(Object.entries(value).map(([field, v]) => [field, textOr(v)]));
+}
+
+/**
+ * A pack's name, or null. Names that start with "__" are the app's own (the
+ * robot voice keeps its lines under one), and no pack can be installed under
+ * them: a step that uses one would play the line of another step.
+ */
+function packOr(value) {
+    const id = textOr(value);
+    return id && id.startsWith('__') ? null : id;
+}
+
+/** A step's fields, each of the kind the app reads. Fixed choices come after. */
+function readStep(step) {
+    return {
+        ...step,
+        id: textOr(step.id),
+        time: textOr(step.time),
+        relativeTime: numberOr(step.relativeTime),
+        action: textOr(step.action),
+        audioAnnounce: step.audioAnnounce !== false,
+        noticeSeconds: numberOr(step.noticeSeconds),
+        countdownSeconds: listOr(step.countdownSeconds, numberOr),
+        announceActionName: yesNoOr(step.announceActionName, true),
+        color: textOr(step.color),
+        icon: textOr(step.icon),
+        cue: textOr(step.cue),
+        fallbackText: textOr(step.fallbackText),
+        pack: packOr(step.pack),
+        randomCues: listOr(step.randomCues, textOr),
+    };
+}
+
 /**
  * Validate required fields and fill defaults.
  * @param {Object} eventData - Raw parsed JSON
@@ -424,7 +495,7 @@ function validateAndComplete(eventData) {
     if (!eventData.title) missing.push('title');
     if (!eventData.startTime) missing.push('startTime');
     if (!eventData.timezone) missing.push('timezone');
-    if (!eventData.timeline || eventData.timeline.length === 0) missing.push('timeline');
+    if (!Array.isArray(eventData.timeline) || eventData.timeline.length === 0) missing.push('timeline');
 
     if (missing.length > 0) {
         throw new Error('Invalid event data: missing required fields: ' + missing.join(', '));
@@ -436,12 +507,12 @@ function validateAndComplete(eventData) {
     const warnings = [];
     let codaGapSeconds = eventData.codaGapSeconds ?? null;
     if (codaGapSeconds !== null && !(typeof codaGapSeconds === 'number' && codaGapSeconds >= 0 && isFinite(codaGapSeconds))) {
-        warnings.push('Ignored a rest between repeats that is not a number of seconds: ' + codaGapSeconds);
+        warnings.push('Ignored a rest between repeats that is not a number of seconds: ' + JSON.stringify(codaGapSeconds));
         codaGapSeconds = null;
     }
     let repeatCount = eventData.repeatCount ?? null;
     if (repeatCount !== null && !(typeof repeatCount === 'number' && repeatCount >= 0)) {
-        warnings.push('Ignored a repeat count that is not a number: ' + repeatCount);
+        warnings.push('Ignored a repeat count that is not a number: ' + JSON.stringify(repeatCount));
         repeatCount = null;
     } else if (repeatCount > MAX_REPEAT_COUNT) {
         warnings.push('Repeat count ' + repeatCount + ' cut to ' + MAX_REPEAT_COUNT + ' cycles.');
@@ -449,7 +520,7 @@ function validateAndComplete(eventData) {
     }
     let defaultCountdownSeconds = eventData.defaultCountdownSeconds ?? null;
     if (defaultCountdownSeconds !== null && !(typeof defaultCountdownSeconds === 'number' && defaultCountdownSeconds >= 0)) {
-        warnings.push('Ignored a countdown length that is not a number: ' + defaultCountdownSeconds);
+        warnings.push('Ignored a countdown length that is not a number: ' + JSON.stringify(defaultCountdownSeconds));
         defaultCountdownSeconds = null;
     } else if (defaultCountdownSeconds > MAX_COUNTDOWN_SEC) {
         warnings.push('Countdown length ' + defaultCountdownSeconds + ' cut to ' + MAX_COUNTDOWN_SEC + ' seconds.');
@@ -457,21 +528,22 @@ function validateAndComplete(eventData) {
     }
 
     // The start and every step time are needed to play: those throw.
-    if (isNaN(Date.parse(eventData.startTime))) {
+    const startTime = textOr(eventData.startTime);
+    if (isNaN(Date.parse(startTime))) {
         throw new Error('startTime is not a valid date.');
     }
     const timeline = eventData.timeline.map((action, i) => {
-        if (!action || isNaN(Date.parse(action.time))) {
+        if (!action || isNaN(Date.parse(textOr(action.time)))) {
             throw new Error('Action ' + (i + 1) + ' has no valid time.');
         }
         // timeMs is always worked out from time, never trusted from the input.
-        const { timeMs, ...rest } = action;
+        const { timeMs, ...rest } = readStep(action);
         // Fixed-choice fields: a link is data, and a value we don't know is
         // never passed on (style once went raw into the page's HTML).
         for (const [field, allowed, fallback] of ACTION_ENUMS) {
             rest[field] = pickKnown(rest[field], allowed, fallback, 'step ' + (i + 1) + ' ' + field, warnings);
         }
-        if (Array.isArray(rest.countdownSeconds) && rest.countdownSeconds.length > MAX_COUNTDOWN_SEC) {
+        if (rest.countdownSeconds && rest.countdownSeconds.length > MAX_COUNTDOWN_SEC) {
             warnings.push('Action ' + (i + 1) + ': countdown cut to ' + MAX_COUNTDOWN_SEC + ' seconds.');
             rest.countdownSeconds = capCountdown(rest.countdownSeconds);
         }
@@ -493,26 +565,29 @@ function validateAndComplete(eventData) {
         warnings.push('Ignored a lead-in only setting that is not true or false.');
     }
 
+    const repeatUntil = momentOr(eventData.repeatUntil);
+    if (eventData.repeatUntil && repeatUntil === null) warnings.push('Ignored an end of the repeats that is not a date.');
+
     if (warnings.length > 0) console.warn('Event data warnings:', warnings);
 
     // Fill defaults
     return {
-        title: eventData.title,
-        description: eventData.description ?? null,
-        startTime: eventData.startTime,
-        timezone: eventData.timezone,
+        title: textOr(eventData.title, 'Untitled'),
+        description: textOr(eventData.description),
+        startTime,
+        timezone: textOr(eventData.timezone, 'UTC'),
         timeline,
-        defaultNoticeSeconds: eventData.defaultNoticeSeconds ?? 10,
+        defaultNoticeSeconds: numberOr(eventData.defaultNoticeSeconds, 10),
         defaultCountdownSeconds,
-        defaultCountdown: eventData.defaultCountdown ?? null,
+        defaultCountdown: yesNoOr(eventData.defaultCountdown, null),
         defaultHapticMode,
-        timeWindowSeconds: eventData.timeWindowSeconds ?? 60,
-        repeatUntil: eventData.repeatUntil ?? null,
+        timeWindowSeconds: numberOr(eventData.timeWindowSeconds, 60),
+        repeatUntil,
         repeatCount,
         codaGapSeconds,
         defaultMode,
         visualMode,
-        briefing: eventData.briefing ?? null,
+        briefing: briefingOr(eventData.briefing),
         // null when default, so re-encoding adds nothing to the link.
         leadIn: cleanLeadIn(leadIn),
         leadInAlone: leadInAlone === true ? true : null,
@@ -529,7 +604,7 @@ function validateAndComplete(eventData) {
  */
 function validateLocalEvent(eventData) {
     const out = validateAndComplete(eventData);
-    out.timeWindowSeconds = eventData.timeWindowSeconds ?? null;
+    out.timeWindowSeconds = numberOr(eventData.timeWindowSeconds);
     return out;
 }
 

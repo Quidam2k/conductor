@@ -72,13 +72,6 @@ async function hashText(text) {
 
 // ─── Event names ────────────────────────────────────────────────────────────
 
-// Finds everything that cannot be seen: control characters, direction marks,
-// blank letters, joiners. An emoji matches whole first (group 1), because the
-// joiners inside a family emoji are ordinary.
-const EMOJI_OR_HIDDEN = new RegExp(
-    '(\\p{Extended_Pictographic}(?:\\p{Emoji_Modifier}|[\\uFE0E\\uFE0F]|\\u200D(?=\\p{Extended_Pictographic}))*|[0-9#*]\\uFE0F?\\u20E3)' +
-    '|[\\p{Cc}\\p{Default_Ignorable_Code_Point}\\u2028\\u2029\\u2800\\uFFF9-\\uFFFB]', 'gu');
-
 function hasHiddenChars(value) {
     return Array.from(value.matchAll(EMOJI_OR_HIDDEN)).some(m => !m[1]);
 }
@@ -90,17 +83,40 @@ function cleanEventName(value) {
     return Array.from(line).slice(0, MAX_EVENT_NAME_CHARS).join('').replace(/[\u200D ]+$/, '');
 }
 
+/**
+ * True for a name that could be taken for a badge: two pairs of badge words in
+ * it. Such a name costs nothing to make up, a real badge costs years. Either
+ * list will do for either word: nobody knows which list "harbor" is in.
+ */
+function looksLikeBadge(name) {
+    if (typeof BADGE_ADJECTIVES === 'undefined' || typeof BADGE_NOUNS === 'undefined') return false;
+    const words = name.normalize('NFKD').replace(/\p{M}/gu, '').replace(/(\p{Ll})(\p{Lu})/gu, '$1 $2')
+        .toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+    const isBadgeWord = (word) => BADGE_ADJECTIVES.includes(word) || BADGE_NOUNS.includes(word);
+    let pairs = 0;
+    for (let i = 0; i + 1 < words.length; i++) {
+        if (isBadgeWord(words[i]) && isBadgeWord(words[i + 1])) { pairs++; i++; }
+    }
+    return pairs >= 2;
+}
+
 /** Why a typed name cannot be used, as a sentence for the person, or null. */
 function eventNameProblem(value) {
     const name = cleanEventName(value);
+    return unreadableName(name)
+        || (looksLikeBadge(name) ? 'That name reads like a badge, and people could mix the two up. Please choose another.' : null);
+}
+
+function unreadableName(name) {
     if (/[\uD800-\uDFFF]/u.test(name) || hasHiddenChars(name)) return 'The event name has characters that can\'t be seen. Please type it again.';
     if (!/[\p{L}\p{N}\p{P}\p{S}]/u.test(name)) return 'Please give the event a name.';
     return null;
 }
 
-/** True for a name exactly as this app signs it. */
+/** True for a name in the one spelling this app signs. One that looks like a
+ *  badge counts too: its code opens, and the page leaves the name out. */
 function isCleanEventName(value) {
-    return typeof value === 'string' && value === cleanEventName(value) && eventNameProblem(value) === null;
+    return typeof value === 'string' && value === cleanEventName(value) && unreadableName(value) === null;
 }
 
 // ─── Seal and open one script ───────────────────────────────────────────────

@@ -31,11 +31,49 @@ async function checkClockSkew() {
     } catch (e) { /* offline or blocked — no warning beats a wrong one */ }
 }
 
+/** Empty the whole preview, so no word of an earlier event can stay on it. */
+function clearPreview() {
+    for (const id of ['code-status', 'preview-title', 'preview-desc', 'preview-start', 'preview-count', 'preview-duration',
+        'preview-briefing', 'preview-summary', 'preview-actions', 'preview-words-note', 'preview-pack-hint']) $(id).textContent = '';
+    for (const id of ['code-status', 'preview-calls-itself', 'preview-briefing', 'preview-pack-hint']) $(id).style.display = 'none';
+    for (const id of ['preview-banner', 'preview-parse-banner']) hideBanner(id);
+}
+
+/** Practice and Go Live, only for an event that is on screen in full. */
+function allowPlaying(on) {
+    for (const id of ['btn-start-practice', 'btn-go-live']) $(id).disabled = !on;
+}
+
+function previewFailed(e) {
+    console.error('Preview failed:', e);
+    clearPreview();
+    allowPlaying(false);
+    showBanner('preview-banner', 'This event can’t be shown, so it can’t be played here either. Ask for a new copy of it.', 'warning');
+}
+
 function renderPreview() {
     const evt = state.event;
     if (!evt) return;
     checkClockSkew();
 
+    clearPreview();
+    try {
+        drawPreview(evt);
+        allowPlaying(true);
+    } catch (e) {
+        previewFailed(e);
+        return;
+    }
+    renderStepsAgain(evt).catch((e) => { if (state.event === evt) previewFailed(e); });
+
+    // Pack hint: check for missing packs
+    renderPackHint(evt);
+
+    // Warn about unresolvable cues before the user commits to practice/live.
+    updatePreviewCueBanner(evt);
+}
+
+function drawPreview(evt) {
     renderCodeStatus();
     $('preview-title').textContent = plainLabel(evt.title);
     $('preview-desc').textContent = evt.description || '';
@@ -59,7 +97,7 @@ function renderPreview() {
         $('preview-duration').textContent = '0s';
     }
 
-    renderSteps(evt);
+    drawSteps(evt, () => false);
 
     // Briefing panel
     renderBriefing(evt.briefing, 'preview-briefing', false);
@@ -70,12 +108,6 @@ function renderPreview() {
         ? 'Repeats stop at ' + new Date(run.endTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
             + ', the limit for this event.'
         : null);
-
-    // Pack hint: check for missing packs
-    renderPackHint(evt);
-
-    // Warn about unresolvable cues before the user commits to practice/live.
-    updatePreviewCueBanner(evt);
 }
 
 /**
@@ -143,6 +175,7 @@ async function renderPackHint(evt) {
 
     // Check if any installed pack has a URL matching a missing ID
     const allPacks = await packManager.listPacks();
+    if (state.event !== evt) return; // another event was opened during the waits
     const urlMap = new Map();
     for (const m of allPacks) {
         if (m.url) urlMap.set(m.id, m.url);
@@ -261,7 +294,9 @@ function startDisplay(evt) {
 // it shows once per device (localStorage). The fallback warning is a per-run
 // status — this run's screen must stay on — so it shows every time.
 function showPocketBanner() {
-    if (state.bakedActive) {
+    if (state.bakedActive && noVoiceText()) {
+        showBanner('live-pocket-banner', noVoiceText(), 'warning');
+    } else if (state.bakedActive) {
         const key = 'conductor-pocket-banner-baked';
         let seen = false;
         try {
@@ -327,11 +362,17 @@ function humanizeMinutes(mins) {
     return mm ? h + ' hr ' + mm + ' min' : h + ' hr';
 }
 
-// Event start rendered in the DEVICE's own zone (+ tz abbreviation) so a
+/** When the event really begins: at its start time, or with a step before that. */
+function beginsAtMs(evt) {
+    return evt.timeline.reduce((first, a) => Math.min(first, a.timeMs ?? new Date(a.time).getTime()),
+        new Date(evt.startTime).getTime());
+}
+
+// When the event begins, in the DEVICE's own zone (+ tz abbreviation) so a
 // wrong-zone or wrong-day event is caught by eye. Times are stored absolute
 // (UTC), so this is always the true local moment regardless of evt.timezone.
 function formatLocalStart(evt) {
-    const startMs = new Date(evt.startTime).getTime();
+    const startMs = beginsAtMs(evt);
     const deltaMin = (startMs - Date.now()) / 60000;
     const timeStr = new Date(startMs).toLocaleString('en-US', {
         weekday: 'short', month: 'short', day: 'numeric',

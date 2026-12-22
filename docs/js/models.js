@@ -142,6 +142,21 @@ function createTimelineAction(overrides = {}) {
  * @property {string} updatedAt - ISO 8601
  */
 
+// ─── Text as it is shown and said ───────────────────────────────────────────
+
+// Finds everything that cannot be seen: control characters, direction marks,
+// blank letters, joiners. An emoji matches whole first (group 1), because the
+// joiners inside a family emoji are ordinary.
+const EMOJI_OR_HIDDEN = new RegExp(
+    '(\\p{Extended_Pictographic}(?:\\p{Emoji_Modifier}|[\\uFE0E\\uFE0F]|\\u200D(?=\\p{Extended_Pictographic}))*|[0-9#*]\\uFE0F?\\u20E3)' +
+    '|[\\p{Cc}\\p{Default_Ignorable_Code_Point}\\u2028\\u2029\\u2800\\uFFF9-\\uFFFB]', 'gu');
+
+/** Any text as one line with single spaces and nothing hidden in it. */
+function oneLine(value) {
+    return String(value ?? '').replace(/\s+/g, ' ')
+        .replace(EMOJI_OR_HIDDEN, (c, emoji) => emoji || '').replace(/ +/g, ' ').trim();
+}
+
 // ─── Spoken warning ("lead-in") ─────────────────────────────────────────────
 
 /** What is said before a step's name unless the event sets its own words. */
@@ -160,9 +175,6 @@ function isLeadInTooLong(value) {
     return Array.from(tidyLeadIn(value)).length > MAX_LEAD_IN_CHARS;
 }
 
-/** Spaces and characters that show and say nothing. */
-const SILENT_CHARS = /[\s\u00AD\u034F\u061C\u115F\u1160\u17B4\u17B5\u180B-\u180F\u200B-\u200F\u202A-\u202E\u2060-\u206F\u2800\u3164\uFE00-\uFE0F\uFEFF\uFFA0]/g;
-
 /**
  * A custom warning ready to store or speak, or null for the default (missing,
  * empty, nothing to say, not text, or the default words themselves).
@@ -171,13 +183,40 @@ const SILENT_CHARS = /[\s\u00AD\u034F\u061C\u115F\u1160\u17B4\u17B5\u180B-\u180F
  */
 function cleanLeadIn(value) {
     const text = Array.from(tidyLeadIn(value)).slice(0, MAX_LEAD_IN_CHARS).join('').trim();
-    return (text.replace(SILENT_CHARS, '') && text !== DEFAULT_LEAD_IN) ? text : null;
+    return (oneLine(text) && text !== DEFAULT_LEAD_IN) ? text : null;
 }
 
 /** True if two warnings are the same words when spoken (missing = the default). */
 function sameLeadIn(a, b) {
     const spoken = (v) => (cleanLeadIn(v) || DEFAULT_LEAD_IN).toLowerCase().replace(/\s+/g, ' ');
     return spoken(a) === spoken(b);
+}
+
+// ─── Spoken lines ───────────────────────────────────────────────────────────
+
+/**
+ * Longest line a phone is asked to say, in characters: over three minutes of
+ * speech. The robot voice makes a line in one go, and tens of thousands of
+ * letters, which fit in a short link, would freeze the page. The longest line
+ * in our own guides, a warning that names 122 steps, has 2,684.
+ */
+const MAX_SPOKEN_CHARS = 3000;
+
+function isTooLongToSay(value) {
+    return oneLine(value).length > MAX_SPOKEN_CHARS;
+}
+
+/**
+ * A line exactly as it is said, and as the preview shows it: every voice gets
+ * its words from here, so what cannot be seen is not said either. A line that is too long ends at the last whole word.
+ */
+function spokenLine(value) {
+    const line = oneLine(value);
+    if (line.length <= MAX_SPOKEN_CHARS) return line;
+    const start = line.slice(0, MAX_SPOKEN_CHARS + 1);
+    const lastSpace = start.lastIndexOf(' ');
+    if (lastSpace > 0) return start.slice(0, lastSpace);
+    return line.slice(0, MAX_SPOKEN_CHARS).replace(/[\uD800-\uDBFF]$/, '');
 }
 
 // ─── Conversion helpers ─────────────────────────────────────────────────────
@@ -238,7 +277,15 @@ function embeddedEventToEvent(embedded) {
     // Normalize timeline actions: pack events ship raw JSON without runtime
     // defaults like audioAnnounce/announceActionName. Without this, the
     // announceAction guard returns null on every tick and practice is silent.
-    const normalizedTimeline = timeline.map(a => createTimelineAction(a));
+    // Everything that plays keeps track of steps by id, so each needs its own:
+    // a second step with an id already used would go unsaid.
+    const usedIds = new Set();
+    const normalizedTimeline = timeline.map(a => {
+        const step = createTimelineAction(a);
+        if (usedIds.has(step.id)) step.id = generateId();
+        usedIds.add(step.id);
+        return step;
+    });
 
     return {
         id: uniqueId,
