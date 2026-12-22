@@ -133,3 +133,18 @@ test('the sound help link is tall enough to tap', async ({ page }) => {
     const box = await page.locator('#app-version + a').boundingBox();
     expect(box.height).toBeGreaterThanOrEqual(44);
 });
+
+test('a step repeating every few seconds is written afresh each time', async ({ page }) => {
+    await page.goto('/');
+    const lines = await page.evaluate(() => {
+        const timeline = [0, 1, 2, 3].map(i => ({ timeMs: 100000 + i * 3000, action: 'Clap' }));
+        const seen = [];
+        for (let t = 100000; t < 109000; t += 100) {
+            const text = nowNextText(timeline, t, NOW_HOLD_MS);
+            if (text !== seen[seen.length - 1]) seen.push(text);
+        }
+        return seen;
+    });
+    const both = 'Now: Clap. Next: Clap.';
+    expect(lines).toEqual([both, 'Next: Clap.', both, 'Next: Clap.', both, 'Next: Clap.']);
+});
