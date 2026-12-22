@@ -95,3 +95,13 @@ test('a joined event is kept, without its name', async ({ page }) => {
     expect(stored).toContain(code.split(' ')[1]);
     expect(stored).not.toContain('Big March');
 });
+
+test('a scanned code is explained the same in every browser', async ({ page }) => {
+    if (await page.evaluate(() => typeof explainCode === 'undefined')) await page.addScriptTag({ url: '/js/codeExplain.js' });
+    const kinds = await page.evaluate(() => ['bit.ly/3xyz', 'java\tscript:alert(1)', 'https://evil.com/#v1_AAAA', 'sgnl://linkdevice?uuid=a', 'https://xn--pple-43d.com/', 'hello', 'https://' + 'a.'.repeat(40000) + 'com']
+        .map(t => explainCode(t).kind));
+    expect(kinds).toEqual(['web', 'script', 'conductor', 'account-link', 'web', 'text', 'text']);
+    const mail = await page.evaluate(() => explainCode('mailto:%E2%80%AEa@x.example?bcc=b@x.example'));
+    expect(mail.sentence).toBe('Your phone would start an email to “a@x.example”, with a copy to someone else.');
+    expect(mail.facts.map(f => f.label)).toEqual(['Invisible characters', 'To', 'Hidden copy to']);
+});
