@@ -27,6 +27,26 @@ const RPM_MAX_TEXT_BYTES = 5 * 1024 * 1024;   // manifest.json or one event scri
 const RPM_MAX_CUES = 5000;
 const RPM_MAX_EVENTS = 500;
 
+// ─── Durable storage ────────────────────────────────────────────────────────
+
+/**
+ * Has the browser promised not to clear our storage when space runs low?
+ * Never throws. With ask, requests it, which in Firefox shows a question and
+ * settles only once it is answered, so do not hold up a tap waiting for it.
+ * @param {boolean} [ask=true] - false: only report the current state
+ * @returns {Promise<boolean|null>} null when the browser cannot say
+ */
+async function ensureDurableStorage(ask = true) {
+    const storage = navigator.storage;
+    try {
+        if (storage && storage.persisted && await storage.persisted()) return true;
+        if (!storage || !storage.persist) return null;
+        return ask ? await storage.persist() : false;
+    } catch (e) {
+        return null;
+    }
+}
+
 // ─── Zip parsing helpers ────────────────────────────────────────────────────
 
 /**
@@ -233,7 +253,13 @@ function openPackDB() {
                 db.createObjectStore(RPM_STORE_EVENTS, { keyPath: 'key' });
             }
         };
-        req.onsuccess = () => resolve(req.result);
+        // Another tab still holds an older version of the database open
+        let blocked = false;
+        req.onblocked = () => {
+            blocked = true;
+            reject(new Error('Close other Conductor tabs, then reload.'));
+        };
+        req.onsuccess = () => { if (blocked) req.result.close(); else resolve(req.result); };
         req.onerror = () => reject(req.error);
     });
 }

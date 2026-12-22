@@ -27,6 +27,8 @@
     <div id="summary" class="summary running">Running tests...</div>
     <div id="results"></div>
 
+    <script src="js/models.js"></script>
+    <script src="js/eventEncoder.js"></script>
     <script src="js/draftManager.js"></script>
     <script>
     (async function() {
@@ -235,6 +237,30 @@
 
         // Clean up test data
         for (const d of reorderedList) await mgr.deleteDraft(d.id);
+
+        // ═══════════════════════════════════════════════════════════
+        // Export a draft and read it back
+        // ═══════════════════════════════════════════════════════════
+        log('<h2>Export & Read Back</h2>');
+
+        const orig = await mgr.saveDraft({
+            title: 'Exported', description: 'd', timezone: 'UTC', startDateTime: '2026-03-01T12:00',
+            actions: [{ offsetSeconds: 0, action: 'One' }, { offsetSeconds: 9, action: 'Two' }],
+        });
+        const file = await mgr.exportDraft(orig.id);
+        assert('Export is JSON with the title and every step',
+            JSON.parse(file).title === 'Exported' && JSON.parse(file).actions.length === 2);
+        const read = parseDraftFile(file);
+        assert('Reads back the same steps', read.actions.map(a => a.action).join() === 'One,Two');
+        assert('Reads back without an id, so it cannot replace a draft', !('id' in read));
+        assert('Unknown draft exports as null', await mgr.exportDraft('nope') === null);
+        assert('An event file is not a draft file', parseDraftFile('{"title":"x","timeline":[]}') === null);
+        assert('Junk is not a draft file', ['', 'null', '[]', '5', 'Title: x', '{"actions":5}']
+            .every(t => parseDraftFile(t) === null));
+        const odd = parseDraftFile('{"actions":[null,{"action":5}],"title":7,"evil":1,"__proto__":{"x":1}}');
+        assert('Odd fields are tidied or dropped',
+            odd.title === '7' && odd.actions.length === 1 && !('evil' in odd) && odd.x === undefined);
+        await mgr.deleteDraft(orig.id);
 
         // ═══════════════════════════════════════════════════════════
         // SUMMARY
