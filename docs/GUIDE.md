@@ -8,7 +8,7 @@ Welcome! Conductor is a free, private tool for coordinating groups of people usi
 
 Short answers. Button names are written exactly as they appear in the app.
 
-**If you are running an event:** [make one](#how-do-i-make-an-event) · [change the time](#how-do-i-change-the-time) · [send it](#how-do-i-send-it-to-people) · [no signal](#how-do-i-send-it-to-someone-with-no-signal) · [computer to phone](#how-do-i-move-it-from-my-computer-to-my-phone) · [record my voice](#how-do-i-record-my-own-voice) · [other voices and sounds](#how-do-i-use-someone-elses-voice-or-a-sound-effect) · [repeat it](#how-do-i-make-it-repeat) · [speaker plays clips](#how-do-i-make-a-speaker-play-clips-while-people-act) · [password](#how-do-i-put-a-password-on-it) · [privacy](#is-my-event-private)
+**If you are running an event:** [make one](#how-do-i-make-an-event) · [change the time](#how-do-i-change-the-time) · [send it](#how-do-i-send-it-to-people) · [no signal](#how-do-i-send-it-to-someone-with-no-signal) · [computer to phone](#how-do-i-move-it-from-my-computer-to-my-phone) · [record my voice](#how-do-i-record-my-own-voice) · [other voices and sounds](#how-do-i-use-someone-elses-voice-or-a-sound-effect) · [repeat it](#how-do-i-make-it-repeat) · [speaker plays clips](#how-do-i-make-a-speaker-play-clips-while-people-act) · [password](#how-do-i-put-a-password-on-it) · [several scripts](#several-scripts-one-event) · [lost key](#lost-your-event-key) · [privacy](#is-my-event-private)
 
 **If you are joining one:** [join](#how-do-i-join-an-event) · [whose code is it?](#is-this-really-my-organizers-code) · [Home Screen](#how-do-i-put-conductor-on-my-home-screen) · [rehearse](#how-do-i-rehearse) · [arrive late](#what-if-i-arrive-late) · [locked phone](#what-if-my-phone-is-locked) · [no sound](#why-is-there-no-sound) · [small text](#how-do-i-make-the-text-bigger)
 
@@ -94,6 +94,31 @@ Send each to the right phones. If you want every phone to play a clip at some st
 ### How do I put a password on it?
 
 On **Review & Share**, tick **Password protect** and type the password twice. Then share as usual. Tell people the password separately. Use 8 characters or more: anyone who has the link can try guesses. People need a current copy of Conductor to open it.
+
+### Several scripts, one event
+
+Different roles can have their own scripts, all at the same start time.
+
+1. Make the first script and go to **Review & Share**.
+2. Tap **Add Another Script to This Event**. The start time, time zone and description are copied. Give it its own title, such as the role, and add its steps.
+3. On **Review & Share**, pick **What to share**: this script, only one of the others, or the whole event.
+
+Whoever opens the whole event picks their script from a list. The home screen groups your scripts by event. **Copy** makes another script from one you have. If you change the start time later, change it in each script.
+
+**Your scripts are signed.** The first time you share, Conductor makes a key for the event and shows a badge of four words. Announce those four words where people already trust you, so they can check a code against them. The phone then keeps a key that shows it made the event. If you do not want that, tick **Share unsigned** before you share.
+
+To sign from a second phone, or with somebody organizing with you, tap **Save a locked backup**. Write down the passphrase, which is shown once. On the other phone, open **Event keys and backups** (under **My Drafts**) or **Event key** (on **Review & Share**), and load the file. Anyone with the file and the passphrase can sign as your event.
+
+A signature covers the script, not the recordings in a voice pack.
+
+### Lost your event key?
+
+A key is deleted 7 days after its event ends, unless you tick **Keep this key longer**. Clearing the phone or the browser's data removes it too.
+
+- **You have a locked backup:** load it, and the badge stays the same.
+- **You have no backup:** share the script again. Conductor asks, then makes a new key and a new badge. Announce the new badge the way you announced the first one, and say that it replaces it. People who joined with the old badge see "NOT from the event you joined" and can switch.
+
+If somebody else may have your key, delete it under **Event key**, share again and announce the new badge. A key that got out cannot be cancelled.
 
 ### Is my event private?
 

@@ -28,6 +28,16 @@ function resetEditorState() {
         defaultMode: 'cue',     // event-level default playback mode ('cue' | 'clip')
         leadIn: '',             // '' = "Get ready to"
         leadInAlone: false,
+        // The event this script belongs to, and its signature (app-events.js)
+        eventId: null,          // groups drafts on this phone; never leaves it
+        eventName: '',          // '' = made from the title at the first share
+        eventKey: null,         // public half of the event's key, once there is one
+        scriptId: null,
+        revision: null,         // of the last signed copy
+        signedStart: null,      // start time of the last signed copy
+        signing: 'on',          // 'on' | 'off' | 'old' (made before scripts were signed)
+        note: '',               // a line shown on Step 1
+        copiedDescription: '',  // came from another script, so not typed here
     };
 }
 
@@ -91,6 +101,8 @@ function initEditorInfo() {
     updateRepeatNote();
 
     $('ed-info-error').textContent = '';
+    $('ed-event-note').textContent = ed.note || '';
+    $('ed-event-note').style.display = ed.note ? '' : 'none';
 }
 
 /**
@@ -194,7 +206,8 @@ function updateRepeatNote() {
 }
 
 function step1HasText() {
-    return !!($('ed-title').value.trim() || $('ed-description').value.trim());
+    const description = $('ed-description').value.trim();
+    return !!($('ed-title').value.trim() || (description && description !== state.editor.copiedDescription));
 }
 
 /** Copy Step 1 as typed, unchecked, into the editor state, for a draft. */

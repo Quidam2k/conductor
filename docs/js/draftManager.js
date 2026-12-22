@@ -76,13 +76,16 @@ function draftIdbGetAll(db) {
  * Read an exported draft file.
  * @param {string} text
  * @returns {Object|null} A checked draft with no id, so saving it never replaces
- *          one already on this phone; null if the text is not a draft file
+ *          one already on this phone; null if the text is not a draft file.
+ *          The event it says it belongs to is moved to `claims`: a file can say
+ *          anything, so it counts only once this phone turns out to hold the key.
  */
 function parseDraftFile(text) {
     let raw;
     try { raw = JSON.parse(text); } catch (e) { return null; }
     if (!raw || !Array.isArray(raw.actions) || raw.timeline) return null;
-    const { id, createdAt, lastModified, ...rest } = raw;
+    const { id, createdAt, lastModified, eventId, eventName, eventKey, scriptId, revision, signedStart, claims, ...rest } = raw;
+    if (typeof eventKey === 'string') rest.claims = { eventKey, scriptId, revision, signedStart };
     return validateDraft(rest).draft;
 }
 
@@ -185,13 +188,38 @@ function createDraftManager() {
     }
 
     /**
-     * A saved draft as JSON text, in the shape it is stored.
+     * Change several drafts in one go, without touching their "last modified".
+     * @param {function(Object): (Object|null)} change - fields to set, or null
+     * @returns {Promise<void>}
+     */
+    async function updateDrafts(change) {
+        const database = await ensureDB();
+        return new Promise((resolve, reject) => {
+            const tx = database.transaction(DRAFT_STORE, 'readwrite');
+            tx.oncomplete = () => resolve();
+            tx.onabort = () => reject(tx.error || new Error('Could not save on this phone'));
+            const store = tx.objectStore(DRAFT_STORE);
+            const req = store.getAll();
+            req.onsuccess = () => {
+                for (const draft of req.result) {
+                    const fields = change(draft);
+                    if (fields) store.put(Object.assign(draft, fields));
+                }
+            };
+        });
+    }
+
+    /**
+     * A saved draft as JSON text, in the shape it is stored, less what only
+     * means something on this phone.
      * @param {string} id
      * @returns {Promise<string|null>}
      */
     async function exportDraft(id) {
         const draft = await getDraft(id);
-        return draft && JSON.stringify(draft, null, 2);
+        if (!draft) return null;
+        const { eventId, claims, ...rest } = draft;
+        return JSON.stringify(rest, null, 2);
     }
 
     /**
@@ -214,6 +242,7 @@ function createDraftManager() {
         listDrafts,
         getDraft,
         exportDraft,
+        updateDrafts,
         deleteDraft,
         close,
     };
