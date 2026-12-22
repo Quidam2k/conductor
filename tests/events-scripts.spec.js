@@ -264,6 +264,34 @@ test('the event can be named until it has a key', async ({ page }) => {
     await expect(name).toBeHidden();
 });
 
+test('a single script can name its event too, and the password note says the name is not hidden', async ({ page }) => {
+    await h.newScript(page, { title: 'Safehouse on Elm Street' });
+    const name = page.locator('#review-event-name');
+    const note = page.locator('#review-event .ev-name-note');
+    await expect(name).toHaveValue('Safehouse on Elm Street');
+    await expect(note).toBeHidden();
+    await page.check('#chk-encrypt');
+    await expect(note).toContainText('The password does not hide this name');
+    await page.uncheck('#chk-encrypt');
+    await expect(note).toBeHidden();
+    await page.check('#chk-encrypt');
+    await page.fill('#ed-pwd', 'long enough password');
+    await page.fill('#ed-pwd-confirm', 'long enough password');
+    await name.fill('Parade');
+    await name.blur();
+    const first = await h.openShared(page, await h.copyCode(page), 'long enough password');
+    expect(first).toMatchObject({ state: 'signed', name: 'Parade', title: 'Safehouse on Elm Street' });
+    await expect(name).toBeHidden(); // fixed from now on
+
+    await page.click('#btn-add-script');
+    await h.onScreen(page, 'screen-editor-info');
+    await h.finishScript(page, { title: 'Drummers' });
+    const code = await h.copyCode(page);
+    const second = await h.openShared(page, code);
+    expect(second).toMatchObject({ key: first.key, name: 'Parade' });
+    expect(second.text).not.toContain('Elm Street');
+});
+
 test('a copy is a new script in the same event', async ({ page }) => {
     await h.newScript(page, { title: 'Original' });
     const first = await h.openShared(page, await h.copyCode(page));

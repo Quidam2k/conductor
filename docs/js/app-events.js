@@ -341,7 +341,7 @@ async function drawEventParts() {
         if (turn !== partsTurn || event !== state.event) return;
         for (const place of ['review', 'share']) {
             drawShareChoices($(place + '-choices'), scripts, place);
-            drawSignatureCard($(place + '-event'), own, info, scripts.length);
+            drawSignatureCard($(place + '-event'), own, info);
         }
     } catch (e) {
         console.warn('Event details not drawn:', e);
@@ -383,7 +383,7 @@ function drawShareChoices(box, scripts, place) {
 }
 
 /** The signature part of a share: what happens, the badge, and the way out. */
-function drawSignatureCard(box, own, info, scriptCount) {
+function drawSignatureCard(box, own, info) {
     const part = (name) => box.querySelector('.ev-' + name);
     const show = (name, on) => { part(name).style.display = on ? '' : 'none'; };
     const code = currentCode();
@@ -415,7 +415,8 @@ function drawSignatureCard(box, own, info, scriptCount) {
         part('name').textContent = info.name;
         drawBadge(part('badge'), info);
     }
-    show('name-field', signs && !eventKey && scriptCount > 1);
+    show('name-field', signs && !eventKey);
+    show('name-note', $('chk-encrypt').checked);
     const nameInput = part('name-input');
     const { badName } = own.editor;
     if (document.activeElement !== nameInput) nameInput.value = badName ? badName.typed : eventNameFor(own.editor);

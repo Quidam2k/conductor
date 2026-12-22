@@ -644,6 +644,7 @@ $('btn-qr-display-beam').addEventListener('click', startBeamEvent);
 $('chk-encrypt').addEventListener('change', () => {
     const show = $('chk-encrypt').checked;
     $('pwd-fields').style.display = show ? '' : 'none';
+    drawEventParts(); // what the password does not hide
     if (!show) {
         clearSharePassword();
         $('ed-pwd').value = '';
