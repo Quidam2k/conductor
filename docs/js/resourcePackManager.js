@@ -928,6 +928,9 @@ function createResourcePackManager() {
         let covered = 0;
         const uncovered = [];
         let total = 0;
+        // The event is a stranger's: only text is shown, and not much of it
+        const shown = (v, max) => typeof v !== 'string' ? '' : v.length > max ? v.slice(0, max) + '…' : v;
+        const ms = (v) => v && /^(string|number)$/.test(typeof v) ? new Date(v).getTime() : NaN;
 
         for (const { name, event } of events) {
             if (!Array.isArray(event.timeline)) continue;
@@ -939,7 +942,6 @@ function createResourcePackManager() {
                 total++;
 
                 const cueId = action.cue;
-                const actionText = action.action || '';
 
                 // Full cue match, or any one of the random takes
                 if ((cueId && cueSet.has(cueId)) ||
@@ -951,9 +953,8 @@ function createResourcePackManager() {
                 // Uncovered — will fall back to TTS
                 // Compute relative timestamp for display
                 let timeLabel = '';
-                if (action.time && event.startTime) {
-                    const offsetMs = new Date(action.time) - new Date(event.startTime);
-                    const secs = Math.round(offsetMs / 1000);
+                const secs = Math.round((ms(action.time) - ms(event.startTime)) / 1000);
+                if (!isNaN(secs)) {
                     const m = Math.floor(secs / 60);
                     const s = secs % 60;
                     timeLabel = m + ':' + String(s).padStart(2, '0');
@@ -962,8 +963,8 @@ function createResourcePackManager() {
                 uncovered.push({
                     event: name,
                     time: timeLabel,
-                    action: actionText,
-                    cue: cueId || '(none)',
+                    action: shown(action.action, 80),
+                    cue: shown(cueId, 80) || '(none)',
                 });
             }
         }
