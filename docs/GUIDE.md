@@ -4,6 +4,146 @@ Welcome! Conductor is a free, private tool for coordinating groups of people usi
 
 ---
 
+## How do I…?
+
+Short answers. Button names are written exactly as they appear in the app.
+
+**If you are running an event:** [make one](#how-do-i-make-an-event) · [change the time](#how-do-i-change-the-time) · [send it](#how-do-i-send-it-to-people) · [no signal](#how-do-i-send-it-to-someone-with-no-signal) · [computer to phone](#how-do-i-move-it-from-my-computer-to-my-phone) · [record my voice](#how-do-i-record-my-own-voice) · [other voices and sounds](#how-do-i-use-someone-elses-voice-or-a-sound-effect) · [repeat it](#how-do-i-make-it-repeat) · [speaker plays clips](#how-do-i-make-a-speaker-play-clips-while-people-act) · [password](#how-do-i-put-a-password-on-it) · [privacy](#is-my-event-private)
+
+**If you are joining one:** [join](#how-do-i-join-an-event) · [Home Screen](#how-do-i-put-conductor-on-my-home-screen) · [rehearse](#how-do-i-rehearse) · [arrive late](#what-if-i-arrive-late) · [locked phone](#what-if-my-phone-is-locked) · [no sound](#why-is-there-no-sound) · [small text](#how-do-i-make-the-text-bigger)
+
+### How do I make an event?
+
+Tap **Create New Event** on the home screen.
+
+1. Fill in **Event Title** and **Start Date & Time**. Tap **Next: Timeline**.
+2. Tap **+ Add Action**. Set the time, type the words, tap **Save**. Do this for each step.
+3. Tap **Next: Review & Share**.
+
+More in [Creating Events](#creating-events).
+
+### How do I change the time?
+
+On the device where you made it, find it under **My Drafts** on the home screen and tap **Load**. Change **Start Date & Time**, tap **Next: Timeline**, then **Next: Review & Share**.
+
+Then **send it again**. A link or code you already sent keeps the old time.
+
+You cannot edit an event someone else sent you. Ask them for a new one. If they sent it as a text file, you can change its `Start:` line and load it again.
+
+### How do I send it to people?
+
+On the **Review & Share** screen:
+
+- **Share QR Code** — people nearby scan it.
+- **Copy Shareable Link** — paste it into a message.
+- **Copy Event Code** — the same event as a string starting `v1`.
+- **Share via...** — your phone's share menu (only shown where the browser supports it).
+- **Share as File** — one HTML file with the app and the event inside. Opening such files is not yet confirmed on every phone.
+
+The event preview screen also has **Share QR Code**, so participants can pass it on.
+
+### How do I send it to someone with no signal?
+
+- **They already have Conductor open on their phone:** tap **Share QR Code**. They tap **Scan QR Code** inside Conductor and point the camera at your screen. No internet is needed. If the event is too big for one QR code, tap **Beam to a phone**.
+- **They have never opened Conductor:** they need the app first. **Share This App** (home screen) or **Share as File** sends it as a file, but that is not yet confirmed on every phone.
+
+Best plan: ask everyone to open Conductor and load the event while they still have signal.
+
+### How do I move it from my computer to my phone?
+
+1. On the computer, open the event and tap **Share QR Code**.
+2. On the phone, open Conductor and tap **Scan QR Code**.
+3. Point the phone at the computer screen.
+
+For big events, tap **Beam to a phone** on the computer. It plays a moving QR code. Hold the phone steady until the progress bar fills.
+
+This moves the event, not your draft. Keep editing on the computer. Recordings move separately: see the next answer.
+
+### How do I record my own voice?
+
+1. In the editor's timeline, tap **+ Add Action** (or the pencil on a step).
+2. Tap **🎤 Record**, speak, tap **⏹ Stop**.
+3. Tap **✓ Use This Recording**, then **Save**.
+
+To do them all in one go, tap **🎤 Optional: record everything at once**.
+
+**Your recordings do not travel inside the link, code or QR code.** On **Review & Share**, tap **Share Voice Pack** (or **Beam via QR to a Nearby Phone**) and send that to everyone too. They add it with **Manage Packs** → **Import Pack (.zip)**, or receive the beam with **Scan QR Code**. A password on the event does not protect the voice pack.
+
+### How do I use someone else's voice or a sound effect?
+
+Voices are real recordings: yours or another person's. Sounds are audio files.
+
+- **Another person's voice:** they record in Conductor and send you their voice pack. Import it. In the step's **Resource Pack** list pick their pack, then pick the recording.
+- **A sound effect or music:** the editor cannot upload a single audio file. Put the file in a [resource pack](#creating-packs-from-scratch), import the pack, and pick it on the step. Set the step's **Playback mode** to **Clip**.
+
+Everyone who should hear it needs the same pack. A phone without it has the built-in robot voice read the step's words instead.
+
+### How do I make it repeat?
+
+In step 1 of the editor, tick **Repeat the sequence**. Choose **until a set time** or **a set number of times**, and the **Rest between repeats**. See [Repeating an Event](#repeating-an-event).
+
+### How do I make a speaker play clips while people act?
+
+Make two events with the same start time:
+
+- One for the phone on the speaker, with **Playback mode** set to **Clip** and a recording on every step.
+- One for the people, with **Playback mode** set to **Cue**.
+
+Send each to the right phones. If you want every phone to play a clip at some step, set just that step to **Clip** in one shared event.
+
+### How do I put a password on it?
+
+On **Review & Share**, tick **Password protect** and type the password twice. Then share as usual. Tell people the password separately. Use 8 characters or more: anyone who has the link can try guesses. People need a current copy of Conductor to open it.
+
+### Is my event private?
+
+Conductor does not send your event to a server, and there are no accounts or tracking. But **anyone who gets the link, code or QR code can open the event**, unless you put a password on it. That includes any meeting place written in it. It is only as private as the way you send it.
+
+### How do I join an event?
+
+See [Joining an Event](#joining-an-event-for-participants). In short: tap the link, or open Conductor and tap **Scan QR Code**, or paste the code and tap **Load Event**.
+
+### How do I put Conductor on my Home Screen?
+
+- **iPhone:** open it in Safari, tap **Share**, then **Add to Home Screen**.
+- **Android:** open the browser menu, then **Add to Home screen** or **Install app**.
+
+Open it from the new icon once while you have signal. On iPhone the icon keeps its own data, separate from Safari, so import voice packs there too. A tapped link opens in Safari, not in the icon, so in the icon use **Scan QR Code** or paste the code.
+
+### How do I rehearse?
+
+Open the event and tap **Start Practice (rehearse now)**. The **Speed** slider goes up to 5×. Tap **Stop** when you are done. Practice works at any time.
+
+### What if I arrive late?
+
+Load the event and tap **Go Live (real event time)**. If it is still running you join part way, and the app says how many cues have passed. A repeating event carries on with the next round. If the event has already run, **Start Practice** still plays it through. For an old event, Go Live may offer to restart it on your phone only.
+
+### What if my phone is locked?
+
+Tap **Go Live**, read the **Session Ready?** list, tap **Enter Live**, and only then lock the phone. If the list says **Keep screen on**, do that. Events that need more than 60 minutes of audio cannot play while locked. Locked-phone audio was tested on iPhone with iOS 18 only. See [Phone in Your Pocket](#phone-in-your-pocket).
+
+### Why is there no sound?
+
+- Turn up the **media** volume.
+- On the Practice or Live screen, check the speaker button is not muted.
+- Run **Start Practice** first so you hear it before the real event.
+- If it says **Track paused. Tap to resume.**, tap it.
+- Still nothing? Tap **Sound not working? Check your phone** on the home screen.
+
+### Do I need internet during the event?
+
+No, as long as you opened Conductor and loaded the event beforehand.
+
+### Why doesn't my iPhone vibrate?
+
+iPhones do not allow vibration from web apps. Vibration works on Android. Sound, timing and pictures work on both.
+
+### How do I make the text bigger?
+
+Use **Text size** on the home, Preview, Practice or Live screen.
+
+---
+
 ## Quick Start (5 Steps)
 
 ### Step 1: Get the App
@@ -26,7 +166,7 @@ After loading the demo, you'll see a preview screen showing:
 - A list of all the timed cues
 - When the event is scheduled to start
 
-Tap **Start Practice** to run through the event at your own pace. Use the speed slider to go faster (up to 5x). Your phone will speak each cue out loud at the right time.
+Tap **Start Practice (rehearse now)** to run through the event at your own pace. Use the speed slider to go faster (up to 5×). You hear each cue at the right time.
 
 ### Step 4: Import a Resource Pack (Optional)
 
@@ -36,11 +176,13 @@ For better audio, import a **resource pack** — a zip file with pre-recorded vo
 
 ### Step 5: Share with Others
 
-From the preview screen, tap **Share QR Code**. The share screen gives you several options:
-- **Copy Link** — Pastes a URL to your clipboard. Send it via text, email, whatever
-- **QR Code** — Show a scannable code on your screen. Others point their camera at it
-- **Share File** — Send a self-contained HTML file that has both the app and the event baked in
-- **Beam to a phone** — Play an *animated* QR code the other phone scans with its **Scan QR Code** button. Works even for events too big to fit in a single QR, and needs no network — see [The Desktop → Phone Workflow](#the-desktop--phone-workflow) below
+From the preview screen, tap **Share QR Code**. It shows a code others can scan, plus these buttons:
+- **Copy Link** — copies the link so you can paste it into a message
+- **Share via...** — your phone's share menu
+- **Share File** — sends one HTML file with both the app and the event inside
+- **Beam to a phone (animated QR)** — plays a moving QR code the other phone scans with its **Scan QR Code** button. Works even for events too big for a single QR code, and needs no network — see [The Desktop → Phone Workflow](#the-desktop--phone-workflow) below
+
+Some buttons only show where the browser supports them.
 
 The person who receives your link just taps it and they're in. No install, no signup.
 
@@ -54,7 +196,7 @@ Someone shared an event with you? Here's how to get in — pick whichever matche
 - **They're showing a QR code on their screen** — Open Conductor, tap **Scan QR Code**, and point your camera at their screen. You'll drop straight into the event preview.
 - **They're showing an *animated* QR code (a "beam")** — Same thing: tap **Scan QR Code** and hold your camera on their screen. Keep it steady — the code cycles through frames and a progress bar fills as it receives. When it finishes you're in. (This is how larger events and resource packs transfer with no network.)
 - **They sent you a file** (AirDrop / Quick Share / a `conductor.html`) — Open it. If it's a bundled file, it *is* the app with the event baked in. (Not yet confirmed on iPhone. If a file doesn't open, ask for the link or QR code instead, and tell us.)
-- **You have an event code** (a `v1_…` string) — Open Conductor and paste it into the "Got an event code?" box on the home screen.
+- **You have an event code** (a string starting `v1`) — Open Conductor, paste it into the box that says "Paste an event code or event text here...", and tap **Load Event**. Paste the code only, not a whole link. If all you have is a link, tap it, or copy just the part after the `#`.
 
 Once you're in, tap **Start Practice** to rehearse, then tap **Go Live** when the real event is close — Live opens 20 minutes before the first cue (see [Going Live](#going-live)). If the event is password-protected, you'll be asked for the password the organizer gave you.
 
@@ -65,7 +207,7 @@ Once you're in, tap **Start Practice** to rehearse, then tap **Go Live** when th
 The most comfortable way to *build* an event is on a desktop or laptop — a real keyboard and mouse make writing the timeline fast. But you'll *run* it from your phone. Here's the bridge, and it needs no cables, accounts, or even a network at the phone:
 
 1. **Build it on the desktop.** Open Conductor in a desktop browser and create your event with the built-in editor (or paste a text/JSON script).
-2. **Open Share.** From the preview, tap **Share QR Code**.
+2. **Open Share.** On **Review & Share** or the preview, tap **Share QR Code**.
 3. **Beam it.** Tap **Beam to a phone**. The desktop screen shows an animated QR code — a rotating sequence of frames that carries the whole event, even one too large for a single static QR.
 4. **Scan on the phone.** On the phone, open Conductor and tap **Scan QR Code**. Hold the camera up to the desktop screen and keep it steady. A progress bar fills as frames arrive.
 5. **You're in.** When the transfer completes, the phone jumps straight to the event preview. Practice, then go live from the phone (Live opens 20 minutes before the first cue).
@@ -95,10 +237,11 @@ A resource pack is a `.zip` file containing audio files and a `manifest.json` th
 ### How to Import
 
 1. Open Conductor in your browser
-2. On the main screen, tap **Import Resource Pack** (or **Manage Packs** → **Import Pack**)
-3. In the Pack Manager, tap **Import Pack**
-4. Pick your `.zip` file from your device
-5. The app will read the zip, check its contents, and show you what it found
+2. On the main screen, tap **Import Resource Pack**, or tap **Manage Packs** and then **Import Pack (.zip)**
+3. Pick your `.zip` file from your device
+4. The app reads the zip, checks its contents, and shows you what it found
+
+For the demo events, the preview screen may also offer an **Install voices** button.
 
 ### What to Expect
 
@@ -108,7 +251,7 @@ After a successful import, you'll see:
 - If it includes any bundled events (demo scripts)
 - A validation report showing which cues are covered
 
-From now on, whenever the app needs to speak a cue that matches one in your resource pack, it plays the recorded audio instead of the robot voice. If a cue doesn't have a matching audio file, the robot voice reads the cue text as a fallback.
+A step plays a recording only when it names that pack and that cue. The demo events already do. In your own events, pick them in the editor (**Resource Pack**, then the cue) or write them in JSON. Importing a pack does not change typed text by itself. If a named recording is missing, the robot voice reads the step's words.
 
 ### The Demo Packs
 
@@ -134,17 +277,17 @@ There are three ways to create events. Pick whichever feels most natural.
 The easiest way. No coding, no special formats.
 
 1. Tap **Create New Event** on the main screen
-2. **Step 1** — Fill in the title, description, start time, and timezone. Also here:
+2. **Step 1** — Fill in the title, description, start time, and timezone, then tap **Next: Timeline**. Also here:
    - **Playback mode** — *Cue* (a beep prompts a person, the default) or *Clip* (the phone plays a recorded clip). See [Cues and Clips](#cues-and-clips)
    - **Repeat the sequence** — loop it until a set time or a set number of times, with a rest between rounds. See [Repeating an Event](#repeating-an-event)
 3. **Step 2** — Build your timeline:
-   - Tap **Add Action** to add a cue
+   - Tap **+ Add Action** to add a cue
    - Set the time offset (minutes and seconds from the start)
    - Type what should be announced (e.g., "Freeze in place")
    - Choose a style (normal, emphasis, or alert), and a per-step playback mode (Default, Cue, or Clip)
    - Toggle countdown, notice, and haptic options
-   - Pick **My Voice** as the pack and tap **🎤 Record** to record your own cues — or record them all in one pass. Recordings sound much better than the robot voice, which also plays in a pocket
-4. **Step 3** — Review everything, then share via link, QR code, or file
+   - Tap **🎤 Record** to record your own cue, or **🎤 Optional: record everything at once**. Recordings sound much better than the robot voice
+4. **Step 3 (Review & Share)** — Check everything, then share by link, code, QR code, or file
 
 ### Option 2: Write a Text File
 
@@ -305,7 +448,7 @@ To add a cue that doesn't exist in the demo pack:
 1. Record your audio file
 2. Put it in the `voices/` folder
 3. Add an entry to the `cues` object in `manifest.json`
-4. Reference the cue `id` in your event text — the app matches cue IDs to action text automatically
+4. On the step that should use it, pick the pack and the cue in the editor, or set `pack` and `cue` in JSON. Text files cannot name recordings
 
 ---
 
@@ -335,7 +478,7 @@ my-pack/
     └── go.wav
 ```
 
-Zip it up, import it, and any event action containing "go" will play your audio file instead of the robot voice.
+Zip it up and import it. Then, on the step that should use it, pick this pack and the `go` cue in the editor (or set `"pack": "my-pack"` and `"cue": "go"` in JSON).
 
 ### Folder Conventions
 
@@ -403,6 +546,7 @@ What keeps playing from a pocket:
 - **Countdown beeps** — the ascending beeps before each action
 - **Trigger beeps** — the "go" beep at the action moment
 - **Resource-pack voice cues** — spoken cues from an imported pack
+- **Clips** — recorded clips on clip-mode steps
 - **"Get ready to…" heads-ups** — stitched from the pack's `prep-lead` clip plus the named cue clips
 
 Typed cue text is covered too: the app has a built-in robot voice (US English only) that reads the trigger word, "Get ready to…" heads-ups (even when the pack has no `prep-lead` clip), and clip-mode lines with no recording. Those lines are pre-rendered into the same track, so they are meant to keep playing with the screen locked. The locked-screen playback of that track is what has been tested on iOS 18; nobody has yet tested the robot-voice lines on a locked phone. The robot voice is about being understood, not sounding natural; recordings sound much better.
@@ -432,43 +576,6 @@ Nobody can clear someone else's phone either. Each person can remove their own d
 
 ---
 
-## FAQ
-
-**How do I join an event someone sent me?**
-Tap their link, or open Conductor and use **Scan QR Code** / paste their `v1_…` code. Full details in [Joining an Event](#joining-an-event-for-participants).
-
-**How do I get an event I built on my computer onto my phone?**
-Use **Beam to a phone** from the Share screen and scan it with the phone. See [The Desktop → Phone Workflow](#the-desktop--phone-workflow).
-
-**Can I beam an event, or only resource packs?**
-Both. The animated-QR beam now carries events as well as packs — handy for events too big for a single static QR.
-
-**How do I edit an event I already made?**
-Open it (from a link, code, or a saved draft), then start a new event from it in the editor, or reopen your draft. Conductor auto-saves editor drafts to your device, so a work-in-progress event is waiting under the editor when you come back. Note that an event someone *shared* with you comes in as finished data — to change it, load it and rebuild the parts you want in the editor.
-
-**Why won't Go Live start?**
-Live opens 20 minutes before the first cue. Earlier than that, the app shows when it opens — use **Practice** until then. See [Going Live](#going-live).
-
-**How do I password-protect an event?**
-In the editor's share step, turn on encryption and set a password. The event is encrypted with AES-256-GCM and its code gets a `v1f_` prefix (links made before build v76 start with `v1e_` and still open). Share the code as usual and give the password to participants separately — it never leaves anyone's device. When they open it, they're prompted for the password. Participants need build v76 or later to open a new password link. Use 8 characters or more: anyone who has the link can try guesses against it, and a short password is easy to guess.
-
-**The text is too small — can I make it bigger?**
-Yes. Use the **Text size** control (home screen and every event screen). See [Making the Text Bigger](#making-the-text-bigger).
-
-**Why did the spoken cues go quiet when I locked my phone?**
-Beeps, recordings, and the built-in robot voice are all pre-rendered into one track that is meant to keep playing in your pocket. If the robot voice failed to load, your phone's own speech is used instead, and that only plays with the screen on (the Sound check says so). For the best-sounding pocket use, cover your cues with a resource pack. See [Phone in Your Pocket](#phone-in-your-pocket).
-
-**My iPhone won't vibrate.**
-iPhones don't support vibration from web apps — haptics work on Android only. Everything else (audio, timing, visuals) works on both.
-
-**Do I need internet during the event?**
-No. Load the app and your event beforehand (over wifi or data). After that it runs offline, and you can still pass it to others phone-to-phone via beam, QR, or a shared file.
-
-**Nothing plays at all — what's wrong?**
-Make sure your ringer/media volume is up, tap the audio toggle so it's on, and (on the first cue) that you've interacted with the page so the browser allows audio. Run **Practice** first to confirm you hear cues before the real event.
-
----
-
 ## Reference
 
 - **[TEXT_FORMAT.md](TEXT_FORMAT.md)** — Complete reference for the text event format (all tags, briefing blocks, config headers)
@@ -481,8 +588,8 @@ Make sure your ringer/media volume is up, tap the audio toggle so it's on, and (
 - **Practice first** — Always run through your event in practice mode before the real thing. Use the speed slider to go fast. Go Live opens 20 minutes before the first cue
 - **Pocket it** — Once you're live, lock the phone and pocket it. Beeps, recordings, and the built-in robot voice are pre-rendered and meant to keep playing. Disable battery saver so the browser isn't killed mid-event
 - **Encryption** — For private events, enable password protection. Uses AES-256-GCM encryption. The password never leaves the device
-- **Offline works** — Once you've opened the app in your browser, it caches itself. Works without internet after that
-- **Phone-to-phone** — Show a QR code on your screen, others scan it with their camera. No internet needed for the transfer
+- **Offline works** — Once you've opened the app in your browser, it saves a copy of itself. It works without internet after that
+- **Phone-to-phone** — Show a QR code on your screen, others scan it with **Scan QR Code**. No internet is needed if they already have Conductor open
 - **Beam the big ones** — Build on a desktop, then **Beam to a phone** (animated QR) to move even large events device-to-device with no network. See [The Desktop → Phone Workflow](#the-desktop--phone-workflow)
 - **Bigger text, any time** — The **Text size** control is on every event screen, so you can zoom up mid-event without stopping
 - **Briefing blocks** — Add rally points, exit routes, and role assignments that display before the event starts. See TEXT_FORMAT.md for details
