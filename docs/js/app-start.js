@@ -85,7 +85,7 @@ $('event-file-input').addEventListener('change', (e) => {
     }
 });
 
-$('btn-scan-qr').addEventListener('click', openQRScanner);
+$('btn-scan-qr').addEventListener('click', () => openQRScanner());
 $('btn-qr-close').addEventListener('click', closeQRScanner);
 
 $('btn-create').addEventListener('click', () => {
@@ -101,6 +101,21 @@ $('btn-start-practice').addEventListener('click', () => {
 $('btn-preview-back').addEventListener('click', () => {
     transitionTo(state.previewReturnTo);
 });
+
+// Check a code
+$('btn-check-code').addEventListener('click', () => transitionTo('check'));
+$('btn-check-scan').addEventListener('click', () => openQRScanner(true));
+$('btn-check-paste').addEventListener('click', () => showCheckResult($('check-paste').value));
+$('btn-check-show').addEventListener('click', showCheckedEvent);
+$('btn-check-back').addEventListener('click', () => transitionTo('input'));
+
+// A code holding several scripts
+$('btn-whole-back').addEventListener('click', () => transitionTo('input'));
+
+// The question before going live with a code whose status is a warning
+$('btn-code-warning-go').addEventListener('click', () => answerCodeWarning(true));
+$('btn-code-warning-back').addEventListener('click', () => answerCodeWarning(false));
+$('btn-code-warning-close').addEventListener('click', () => answerCodeWarning(false));
 
 // Practice screen
 $('speed-slider').addEventListener('input', (e) => {
@@ -151,6 +166,7 @@ $('btn-go-live').addEventListener('click', async () => {
             $('preview-banner').scrollIntoView({ behavior: 'smooth', block: 'center' });
             return;
         }
+        if (!(await confirmCodeWarning())) return;
         if (!(await askConfirm('This event was set for ' + startDisplay(evt) + '. '
             + 'Restart it on this phone, 1 minute from now? Other phones are not affected.',
             'Restart in 1 minute', 'Cancel'))) {
@@ -173,10 +189,17 @@ $('btn-go-live').addEventListener('click', async () => {
             $('preview-banner').scrollIntoView({ behavior: 'smooth', block: 'center' });
             return;
         }
+        if (!(await confirmCodeWarning())) return;
     }
     // Phase D: run the "Session Ready?" preflight before entering Live. The
     // confirm tap is a fresh user gesture, so enterLive still unlocks audio.
-    showPreflight(state.event, () => transitionTo('live'));
+    const checked = state.event;
+    showPreflight(checked, () => {
+        // Another code was opened meanwhile: it has not been through these checks
+        if (state.event !== checked) return;
+        joinCurrentCode();
+        transitionTo('live');
+    });
 });
 
 $('btn-practice-stop').addEventListener('click', () => {
@@ -652,8 +675,8 @@ $('btn-share-app').addEventListener('click', function() {
 $('btn-clear-phone').addEventListener('click', clearThisPhone);
 
 // ─── Clear This Phone ────────────────────────────────────────────────────────
-// Removes everything the app stored here: both IndexedDB databases (drafts,
-// packs, My Voice recordings) and every localStorage key the app or its test
+// Removes everything the app stored here: the IndexedDB databases (drafts,
+// packs, My Voice recordings, event keys) and every localStorage key the app or its test
 // pages wrote. Databases go first and settings last, so a wipe that is waiting
 // on another tab never leaves settings pointing at missing data.
 
@@ -671,7 +694,8 @@ function deleteAppDatabase(name, onBlocked) {
 async function clearThisPhone() {
     const ok = await askConfirm(
         'This deletes everything Conductor has saved here: drafts, imported packs, ' +
-        'My Voice recordings, settings and saved test results. It cannot be undone.\n\n' +
+        'My Voice recordings, event keys, the events this phone joined, settings and saved test results. ' +
+        'Without its key, an event you made can no longer be signed with the same badge. It cannot be undone.\n\n' +
         'Not cleared: browser history, files you downloaded, and Conductor opened another way. ' +
         'A browser tab, a Home Screen icon and a downloaded copy each keep their own data, ' +
         'so clear each one you have used.',
@@ -683,7 +707,7 @@ async function clearThisPhone() {
     btn.disabled = true;
     status.textContent = 'Clearing…';
     try {
-        await Promise.all([draftManager.close(), packManager.close()]);
+        await Promise.all([draftManager.close(), packManager.close(), eventKeys.close()]);
         const blocked = () => {
             status.textContent = 'Not finished yet. Close every other Conductor tab or window; ' +
                 'clearing completes as soon as they close.';
@@ -691,6 +715,7 @@ async function clearThisPhone() {
         await Promise.all([
             deleteAppDatabase(DRAFT_DB_NAME, blocked),
             deleteAppDatabase(RPM_DB_NAME, blocked),
+            deleteAppDatabase(EVENT_KEY_DB_NAME, blocked),
         ]);
     } catch (e) {
         status.textContent = 'Could not clear this phone. Clear this site’s data in your browser settings instead.';
@@ -898,6 +923,10 @@ async function restoreLoadedEvent() {
     if (state.mode === 'input' && $('password-overlay').style.display !== 'flex') clearLoadedCode();
     return false;
 }
+
+// Forget joined events and event keys that are past their time.
+joined.purge();
+eventKeys.purge().catch(() => {}); // no storage: there are no keys either
 
 // On page load. A code this tab loaded under the current hash is newer than
 // the hash itself (see LOADED_KEY), so it skips the hash load.

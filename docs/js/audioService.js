@@ -505,6 +505,77 @@ function createAudioService() {
         return action.fallbackText || action.action || '';
     }
 
+    /**
+     * What one step says and beeps, before asking which recordings are here.
+     * Decided once for the robot voice, the baked track and the words shown on
+     * the preview, so what is shown is what is spoken.
+     * @param {TimelineAction} action
+     * @param {number} defaultNoticeSeconds
+     * @param {Object|null} meta - this step's entry from computeActionMeta()
+     * @param {Object} [eventDefaults={}]
+     * @returns {{isClip: boolean, line: string, notice: string|null, noticeSeconds: number, beeps: number[]|null}|null}
+     *     line: said at the step's own time, unless a recording plays;
+     *     notice: the warning before it, null when it has none; null = a silent step
+     */
+    function stepLines(action, defaultNoticeSeconds, meta, eventDefaults = {}) {
+        if (action.audioAnnounce === false) return null;
+        const isClip = ((action.mode || eventDefaults.defaultMode || 'cue') === 'clip');
+        const noticeSeconds = action.noticeSeconds ?? defaultNoticeSeconds;
+        const leadsGroup = meta ? meta.groupStartFlag : true;
+        const wantNotice = !isClip && leadsGroup && noticeSeconds > 0 && action.announceActionName;
+        return {
+            isClip,
+            line: isClip ? clipLineText(action) : triggerLineText(action),
+            notice: wantNotice ? noticeLineText(action, meta ? meta.groupTexts : null, eventDefaults) : null,
+            noticeSeconds,
+            beeps: isClip ? null
+                : resolveCountdownBeeps(action, defaultNoticeSeconds, eventDefaults, meta ? meta.gapFromPrev : Infinity),
+        };
+    }
+
+    /**
+     * The recordings that make up a step's warning: the pack's `prep-lead`,
+     * then the clip of each step in the group. Null when they are not here, and
+     * the notice line is said instead.
+     * @param {function(TimelineAction): string|null} [cueOf] - which clip a step plays
+     */
+    function noticeClips(action, meta, eventDefaults, hasCue, cueOf = (a) => effectiveCue(a, hasCue)) {
+        if (!action.pack || !hasCue || !hasCue(action.pack, 'prep-lead')) return null;
+        const leadInAlone = eventDefaults.leadInAlone === true;
+        const members = leadInAlone ? []
+            : (meta && meta.groupMembers) ? meta.groupMembers : [action];
+        const clips = [{ packId: action.pack, cueId: 'prep-lead' }];
+        for (const m of members) {
+            const mCue = cueOf(m);
+            if (mCue && m.pack && hasCue(m.pack, mCue)) clips.push({ packId: m.pack, cueId: mCue });
+        }
+        return leadInAlone || clips.length >= 2 ? clips : null;
+    }
+
+    /**
+     * Every step's words and recordings, for showing before anything plays.
+     * Picks no random take: that is left to the run itself.
+     * @param {function(string, string): boolean} hasCue - (packId, cueId) → recording is on this phone
+     * @returns {Array<Object|null>} in timeline order: stepLines() plus
+     *     takes (recordings the step names), here (those on this phone) and
+     *     noticeClips; null for a silent step
+     */
+    function describeTimeline(timeline, defaultNoticeSeconds, actionMeta, eventDefaults, hasCue) {
+        const takesOf = (a) => !a.pack ? [] : a.randomCues && a.randomCues.length ? a.randomCues : a.cue ? [a.cue] : [];
+        const hereOf = (a) => takesOf(a).filter(c => hasCue(a.pack, c));
+        return timeline.map(action => {
+            const meta = actionMeta.get(action.id) || null;
+            const lines = stepLines(action, defaultNoticeSeconds, meta, eventDefaults);
+            return lines && {
+                ...lines,
+                takes: takesOf(action),
+                here: hereOf(action),
+                noticeClips: lines.notice === null ? null
+                    : noticeClips(action, meta, eventDefaults, hasCue, a => hereOf(a)[0] || null),
+            };
+        });
+    }
+
     /** Robot cueId for a line, or null when the robot voice isn't wired / text is empty. */
     function robotCue(style, text) {
         if (!robotCueIdFn || !text) return null;
@@ -552,21 +623,13 @@ function createAudioService() {
     function robotLinesForTimeline(timeline, defaultNoticeSeconds, actionMeta, eventDefaults = {}, hasCue = null) {
         const lines = [];
         for (const action of timeline) {
-            if (action.audioAnnounce === false) continue;
             const meta = (actionMeta && actionMeta.get) ? actionMeta.get(action.id) : null;
-            const isClip = ((action.mode || eventDefaults.defaultMode || 'cue') === 'clip');
+            const says = stepLines(action, defaultNoticeSeconds, meta, eventDefaults);
+            if (!says) continue;
             const cueId = effectiveCue(action, hasCue);
             const hasClip = !!(cueId && action.pack && hasCue && hasCue(action.pack, cueId));
-            if (isClip) {
-                if (!hasClip && clipLineText(action)) lines.push({ style: 'clip', text: clipLineText(action) });
-                continue;
-            }
-            if (!hasClip) lines.push({ style: 'trigger', text: triggerLineText(action) });
-            const groupStartFlag = meta ? meta.groupStartFlag : true;
-            const noticeSeconds = action.noticeSeconds ?? defaultNoticeSeconds;
-            if (groupStartFlag && noticeSeconds > 0 && action.announceActionName) {
-                lines.push({ style: 'notice', text: noticeLineText(action, meta ? meta.groupTexts : null, eventDefaults) });
-            }
+            if (!hasClip && says.line) lines.push({ style: says.isClip ? 'clip' : 'trigger', text: says.line });
+            if (says.notice !== null) lines.push({ style: 'notice', text: says.notice });
         }
         // A late joiner may only have room for the short line (computeCueSchedule).
         if (lines.some(l => l.style === 'notice')) lines.push({ style: 'notice', text: shortNoticeText(eventDefaults) });
@@ -616,20 +679,18 @@ function createAudioService() {
         const robotDur = (id) => getDurationSec ? (getDurationSec(ROBOT_PACK_ID, id) || 0) : 0;
 
         for (const action of sorted) {
-            if (action.audioAnnounce === false) continue;
             const triggerMs = action.timeMs;
             if (typeof triggerMs !== 'number') continue;
 
             const meta = (actionMeta && actionMeta.get) ? actionMeta.get(action.id) : null;
             const gapFromPrev = meta ? meta.gapFromPrev : Infinity;
-            const groupStartFlag = meta ? meta.groupStartFlag : true;
-            const noticeSeconds = action.noticeSeconds ?? defaultNoticeSeconds;
             // Clip-mode actions bake the clip only — no cue-beep, no prep — so the
             // locked-screen track carries exactly what the speaker plays live.
-            const isClip = ((action.mode || eventDefaults.defaultMode || 'cue') === 'clip');
+            const says = stepLines(action, defaultNoticeSeconds, meta, eventDefaults);
+            if (!says) continue;
+            const { isClip, noticeSeconds, beeps } = says;
 
             // Countdown beeps — same resolution (and gap capping) as the live path.
-            const beeps = isClip ? null : resolveCountdownBeeps(action, defaultNoticeSeconds, eventDefaults, gapFromPrev);
             if (beeps) {
                 for (const s of beeps) {
                     const key = Math.max(1, Math.min(8, Math.round(s)));
@@ -661,8 +722,7 @@ function createAudioService() {
                     bufferKey: action.pack + ':' + cueId,
                 });
             } else {
-                const robotId = isClip ? robotCue('clip', clipLineText(action))
-                    : robotCue('trigger', triggerLineText(action));
+                const robotId = robotCue(isClip ? 'clip' : 'trigger', says.line);
                 if (robotId && hasCue && hasCue(ROBOT_PACK_ID, robotId)) {
                     const at = (triggerMs - startMs) / 1000;
                     events.push({
@@ -685,22 +745,12 @@ function createAudioService() {
             // rule); with no robot buffer either, nothing is baked and the live
             // path speaks it (screen-on only). With leadInAlone the recorded
             // lead plays by itself, so it needs no member clip.
-            const leadInAlone = eventDefaults.leadInAlone === true;
-            const wantNotice = !isClip && groupStartFlag && noticeSeconds > 0 && action.announceActionName;
+            const wantNotice = says.notice !== null;
             const triggerSec = (triggerMs - startMs) / 1000;
             let stitched = false;
-            if (wantNotice && getDurationSec && action.pack &&
-                hasCue && hasCue(action.pack, 'prep-lead')) {
-                const members = leadInAlone ? []
-                    : (meta && meta.groupMembers) ? meta.groupMembers : [action];
-                const clips = [{ packId: action.pack, cueId: 'prep-lead' }];
-                for (const m of members) {
-                    const mCue = effectiveCue(m, hasCue);
-                    if (mCue && m.pack && hasCue(m.pack, mCue)) {
-                        clips.push({ packId: m.pack, cueId: mCue });
-                    }
-                }
-                if (leadInAlone || clips.length >= 2) {
+            if (wantNotice && getDurationSec) {
+                const clips = noticeClips(action, meta, eventDefaults, hasCue);
+                if (clips) {
                     const durs = clips.map(c => getDurationSec(c.packId, c.cueId) || 0);
                     const seqDur = durs.reduce((a, b) => a + b, 0)
                         + PREP_STITCH_GAP_SEC * (clips.length - 1);
@@ -726,8 +776,7 @@ function createAudioService() {
                 }
             }
             if (wantNotice && !stitched && hasCue) {
-                const robotId = robotCue('notice',
-                    noticeLineText(action, meta ? meta.groupTexts : null, eventDefaults));
+                const robotId = robotCue('notice', says.notice);
                 if (robotId && hasCue(ROBOT_PACK_ID, robotId)) {
                     const dur = robotDur(robotId);
                     const latest = triggerSec - 0.2 - dur; // last start that still finishes before the trigger
@@ -1104,6 +1153,8 @@ function createAudioService() {
         setOnBeep,
         setRobotCueId,
         robotLinesForTimeline,
+        describeTimeline,
+        shortNoticeText,
         ROBOT_PACK_ID,
 
         // Getters

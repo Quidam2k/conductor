@@ -195,7 +195,9 @@ function createDemoEvent() {
 // QR Scanner
 // ═══════════════════════════════════════════════════════════════════════════
 
-function openQRScanner() {
+/** @param {boolean} [toCheck] - explain what is scanned ("Check a code") instead of opening it */
+function openQRScanner(toCheck = false) {
+    state.scanToCheck = toCheck;
     // Check for camera support
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
         $('qr-error').textContent = 'Camera access requires HTTPS or localhost. Cannot scan from file:// URLs.';
@@ -205,8 +207,8 @@ function openQRScanner() {
     }
 
     $('qr-error').textContent = '';
-    $('qr-scan-title').textContent = 'Scan QR Code';
-    $('qr-scan-status').textContent = 'Point camera at a QR code';
+    $('qr-scan-title').textContent = toCheck ? 'Check a Code' : 'Scan QR Code';
+    $('qr-scan-status').textContent = toCheck ? 'Point camera at any QR code. Nothing gets opened.' : 'Point camera at a QR code';
     state.beamDecoder = null;
     $('qr-overlay').style.display = 'flex';
     trapFocus($('qr-overlay'));
@@ -252,6 +254,7 @@ function closeQRScanner() {
         state.qrScanner = null;
     }
     state.beamDecoder = null;  // abort any in-flight beam transfer cleanly
+    state.scanToCheck = false;
     $('qr-overlay').style.display = 'none';
     releaseFocus();
 }
@@ -426,6 +429,12 @@ async function finishBeamReceive() {
 }
 
 function handleQRResult(data) {
+    if (state.scanToCheck) {
+        closeQRScanner();
+        showCheckResult(data);
+        return;
+    }
+
     // Beam frames are raw "CB1:" strings, never URLs — check before URL parsing
     if (isBeamFrame(data)) {
         handleBeamFrame(data);

@@ -6,6 +6,8 @@
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="theme-color" content="#0f0f23">
+    <!-- A number or address inside a code must stay plain text, not turn into a link -->
+    <meta name="format-detection" content="telephone=no, date=no, address=no, email=no">
     <meta name="description" content="Synchronized coordination for real-world actions. No server, no app store, no accounts.">
     <meta property="og:title" content="Conductor">
     <meta property="og:description" content="Synchronized coordination for real-world actions. No server, no app store, no accounts.">
@@ -368,6 +370,82 @@
             font-family: 'SF Mono', 'Cascadia Code', 'Consolas', 'Courier New', monospace;
             flex-shrink: 0;
             min-width: 48px;
+        }
+
+        /* ─── Where a code comes from, and what it will say ─── */
+        .sr-only {
+            position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
+            overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0;
+        }
+        .code-status {
+            flex-shrink: 0;
+            background: var(--bg-surface);
+            border: 1px solid var(--border-medium);
+            border-radius: var(--radius);
+            padding: 12px 14px;
+            margin-bottom: 12px;
+            font-size: 16px;
+            line-height: 1.4;
+            overflow-wrap: anywhere;
+        }
+        .code-status p { margin: 0 0 8px; }
+        .code-status > :last-child { margin-bottom: 0; }
+        .code-status.signed { border-left: 4px solid var(--accent-blue); }
+        .code-status.loud {
+            background: #3a1015;
+            border: 2px solid #ff8a94;
+        }
+        .code-line { font-weight: 600; }
+        .loud .code-line { font-size: 19px; }
+        .code-line:focus { outline: none; }
+        .code-line:focus-visible { outline: 2px solid var(--accent-blue); outline-offset: 2px; }
+        .code-small { font-size: 14px; color: var(--text-secondary); }
+        .code-badge-block { margin-bottom: 8px; }
+        .code-badge-block p { margin-bottom: 2px; }
+        .code-badge { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0; }
+        .code-badge-pair {
+            padding: 5px 10px;
+            border-radius: 6px;
+            font-weight: 700;
+            font-size: 17px;
+        }
+        .code-name, .said { unicode-bidi: isolate; }
+        .code-status button, .code-whole-list button { max-width: 100%; }
+        .code-status .btn-small { width: 100%; margin-bottom: 8px; min-height: 48px; }
+        .code-status summary { cursor: pointer; padding: 12px 0; min-height: 44px; font-size: 14px; color: var(--accent-blue); }
+        .code-calls-itself { font-size: 14px; color: var(--text-dim); }
+        #preview-title, #preview-desc { overflow-wrap: anywhere; unicode-bidi: isolate; }
+
+        .words-heading { font-size: 17px; margin: 4px 0; }
+        .words-summary { color: var(--text-secondary); font-size: 16px; line-height: 1.4; }
+        #preview-actions li { align-items: flex-start; }
+        #preview-actions .action-dot { margin-top: 6px; }
+        #preview-actions .action-time { line-height: 21px; }
+        .action-body { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+        .action-words { display: block; margin-top: 3px; font-size: 15px; line-height: 1.4; color: var(--text-secondary); }
+        .action-words .said { color: var(--text); }
+
+        .code-whole-list { list-style: none; display: flex; flex-direction: column; gap: 10px; margin: 8px 0 16px; }
+        .code-whole-list button {
+            width: 100%; text-align: left; line-height: 1.4; font-weight: 400;
+            background: var(--bg-elevated); color: var(--text);
+            border: 1.5px solid rgba(255,255,255,0.4);
+            padding: 12px 14px; overflow-wrap: anywhere;
+        }
+        .code-whole-list button.loud { background: #3a1015; border: 2px solid #ff8a94; }
+        .code-whole-list button:disabled { opacity: 1; cursor: default; border-style: dashed; }
+        .code-whole-list strong, .code-whole-list span { display: block; }
+
+        .code-warning-body { flex: 1; overflow-y: auto; padding: 16px; }
+        .code-starts { font-size: 18px; font-weight: 700; }
+
+        .code-facts { display: grid; grid-template-columns: minmax(80px, auto) minmax(0, 1fr); gap: 4px 12px; margin: 8px 0; font-size: 16px; }
+        .code-facts dt { color: var(--text-dim); }
+        .code-facts dd { margin: 0; overflow-wrap: anywhere; unicode-bidi: isolate; }
+        .code-plain {
+            white-space: pre-wrap; overflow-wrap: anywhere; max-height: 40vh; overflow-y: auto;
+            background: var(--bg-input); border: 1px solid var(--border-medium); border-radius: var(--radius-sm);
+            padding: 10px; margin: 6px 0 12px; font-size: 14px; font-family: 'Consolas', 'Courier New', monospace;
         }
 
         /* ─── Briefing panel ─── */
@@ -1228,6 +1306,8 @@
         <div id="input-error" class="error-msg"></div>
         <button id="btn-load" class="btn-primary">Load Event</button>
         <button id="btn-scan-qr" class="btn-outline">Scan QR Code</button>
+        <button id="btn-check-code" class="btn-outline">Check a Code</button>
+        <span class="btn-hint">Read what any QR code or link is, without opening it</span>
 
         <div id="drafts-section" style="display:none;">
             <h3 style="font-size:16px; color:var(--text-dim); margin:16px 0 8px;">My Drafts</h3>
@@ -1294,6 +1374,52 @@
 </div>
 
 <!-- ════════════════════════════════════════════════════════════════════════ -->
+<!-- SCREEN: CHECK A CODE                                                   -->
+<!-- ════════════════════════════════════════════════════════════════════════ -->
+<div id="screen-check" class="screen">
+    <div class="header header-preview" role="banner">
+        <h1>Check a Code</h1>
+        <span class="badge badge-screen">Check</span>
+    </div>
+    <div class="content" role="main">
+        <p>Scan or paste any code to read what it is. Nothing gets opened.</p>
+        <button id="btn-check-scan" class="btn-primary" style="margin-top:12px;">Use the Camera</button>
+        <textarea id="check-paste" aria-label="Code, link or text to check" placeholder="...or paste a code, link or text here"></textarea>
+        <button id="btn-check-paste" class="btn-outline">Check This Text</button>
+
+        <div id="check-result" style="display:none; margin-top:16px;">
+            <h2 id="check-sentence" class="words-heading" tabindex="-1"></h2>
+            <dl id="check-facts" class="code-facts"></dl>
+            <button id="btn-check-show" class="btn-green" style="display:none; margin-bottom:12px;">Show This Event</button>
+            <p class="code-small">All of it, as plain text:</p>
+            <div id="check-plain" class="code-plain" role="region" aria-label="The whole code as plain text" tabindex="0"></div>
+        </div>
+
+        <div style="flex:1"></div>
+        <button id="btn-check-back" class="btn-outline" style="margin-top:16px;">Go Back</button>
+    </div>
+    <div class="safe-bottom"></div>
+</div>
+
+<!-- ════════════════════════════════════════════════════════════════════════ -->
+<!-- SCREEN: ONE CODE, SEVERAL SCRIPTS                                      -->
+<!-- ════════════════════════════════════════════════════════════════════════ -->
+<div id="screen-whole" class="screen">
+    <div class="header header-preview" role="banner">
+        <h1>Pick Your Script</h1>
+        <span class="badge badge-screen">Event</span>
+    </div>
+    <div class="content" role="main">
+        <div id="whole-status" class="code-status"></div>
+        <p id="whole-count"></p>
+        <ul id="whole-list" class="code-whole-list" aria-label="Scripts in this code"></ul>
+        <div style="flex:1"></div>
+        <button id="btn-whole-back" class="btn-outline">Go Back</button>
+    </div>
+    <div class="safe-bottom"></div>
+</div>
+
+<!-- ════════════════════════════════════════════════════════════════════════ -->
 <!-- SCREEN: PREVIEW                                                        -->
 <!-- ════════════════════════════════════════════════════════════════════════ -->
 <div id="screen-preview" class="screen">
@@ -1302,10 +1428,12 @@
         <span class="badge badge-screen">Preview</span>
     </div>
     <div class="content" role="main">
+        <div id="code-status" class="code-status" style="display:none"></div>
         <div id="preview-banner" class="info-banner warning" style="display:none"><span></span><button class="dismiss" aria-label="Dismiss">&times;</button></div>
         <div id="preview-clock-banner" class="info-banner warning" style="display:none"><span></span><button class="dismiss" aria-label="Dismiss">&times;</button></div>
         <div id="preview-parse-banner" class="info-banner warning" style="display:none"><span style="white-space:pre-line"></span><button class="dismiss" aria-label="Dismiss">&times;</button></div>
         <div class="event-info">
+            <p id="preview-calls-itself" class="code-calls-itself">This code calls itself:</p>
             <h2 id="preview-title"></h2>
             <div id="preview-desc" class="desc"></div>
             <dl class="event-meta">
@@ -1317,7 +1445,10 @@
 
         <div id="preview-briefing" class="briefing-panel" style="display:none"></div>
 
-        <ul id="preview-actions" class="action-list"></ul>
+        <h3 class="words-heading">What this phone will say</h3>
+        <p id="preview-summary" class="words-summary"></p>
+        <ul id="preview-actions" class="action-list" aria-label="Steps, with the words this phone will say"></ul>
+        <p id="preview-words-note" class="code-small" style="margin-top:8px;"></p>
 
         <div id="preview-pack-hint" class="pack-hint" style="display:none;"></div>
 
@@ -1717,6 +1848,25 @@
         </div>
     </div>
 </div>
+
+<!-- Asked before Preflight when a code's status is a warning -->
+<div id="code-warning" class="qr-overlay" style="display:none;" role="alertdialog" aria-modal="true" aria-labelledby="code-warning-title" aria-describedby="code-warning-status">
+    <div class="qr-overlay-header">
+        <h2 id="code-warning-title">Before You Go Live</h2>
+        <button id="btn-code-warning-close" class="qr-close-btn" aria-label="Back to the preview">&times;</button>
+    </div>
+    <div class="code-warning-body">
+        <p class="code-starts" role="timer"></p>
+        <div id="code-warning-status" class="code-status loud" style="margin-top:12px;"></div>
+    </div>
+    <div class="preflight-actions">
+        <button id="btn-code-warning-back" class="btn-primary">Back</button>
+        <button id="btn-code-warning-go" class="btn-outline">Go Live Anyway</button>
+    </div>
+</div>
+
+<!-- Says a code's status aloud: screen readers only -->
+<div id="code-announce" class="sr-only" role="status"></div>
 
 <div id="preflight-overlay" class="qr-overlay" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="preflight-title">
     <div class="qr-overlay-header">
