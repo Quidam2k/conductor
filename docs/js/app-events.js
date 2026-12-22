@@ -149,37 +149,52 @@ async function shareText() {
 }
 
 async function ownShareText(own) {
-    const chosen = await chosenScripts(own);
+    let chosen = await chosenScripts(own);
     let key = null;
     if (signsShare(own)) {
         try {
             key = await eventKeyFor(own.editor);
         } catch (e) {
+            if (e.code === 'KEY_NOT_KEPT') throw e;
             // No storage, or no signing in this browser: there is no event key
             // yet to be missed, so it goes out unsigned and the card says so.
             console.warn('Not signed:', e);
             own.cannotSign = true;
         }
     }
+    if (key) chosen = await chosenScripts(own); // a new key clears their script ids
     const texts = [];
     for (const script of chosen) texts.push(key ? await signScript(key, script) : eventToText(script.event));
     return currentChoice().kind === 'whole' ? buildSeveralText(texts) : texts[0];
 }
 
-/** The event's key, made now if this is its first share. */
+/** Lost keys the person said to replace with a new one. */
+const newKeyAllowed = new Set();
+
+/** The event's key, made now if this is its first share or its key is lost. */
 async function eventKeyFor(editor) {
+    await catchUp(editor);
+    const lost = newKeyAllowed.has(editor.eventKey) && !(await eventKeys.get(editor.eventKey)) ? editor.eventKey : null;
+    const hasKey = (script) => !!script.eventKey && script.eventKey !== lost;
+    const withKey = (eventKey, eventName) => ({ eventKey, eventName, scriptId: null, revision: null });
     // Another script of the event may have been shared since this one opened
     const siblingKey = (now, all) => {
-        const sibling = !now.eventKey && now.eventId && all.find(d => d.eventId === now.eventId && d.eventKey);
-        return sibling ? { eventKey: sibling.eventKey, eventName: sibling.eventName } : null;
+        const sibling = !hasKey(now) && now.eventId && all.find(d => d.eventId === now.eventId && hasKey(d));
+        return sibling ? withKey(sibling.eventKey, sibling.eventName) : null;
     };
     await updateDraft(editor, (now, all) => siblingKey(now, all) || {});
-    if (!editor.eventKey) {
-        const { key, name } = await eventKeys.create(eventNameFor(editor));
-        await updateEvent(editor, (now, all) => now.eventKey ? {}
-            : siblingKey(now, all) || { eventKey: key, eventName: name });
-        if (editor.eventKey !== key) await eventKeys.remove(key); // another tab was faster
+    if (hasKey(editor)) return editor.eventKey;
+
+    const before = eventFields(editor);
+    const { key, name } = await eventKeys.create(eventNameFor(editor));
+    const stored = await updateEvent(editor, (now, all) => hasKey(now) ? {} : siblingKey(now, all) || withKey(key, name));
+    if (!stored) {
+        // A key no draft knows of would mean a second badge after a reload
+        Object.assign(editor, before);
+        await eventKeys.remove(key).catch(() => {});
+        throw codedError('KEY_NOT_KEPT', 'This phone could not save the event’s new key, so nothing was sent. Make some room on it, then share again.');
     }
+    if (editor.eventKey !== key) await eventKeys.remove(key); // another tab was faster
     return editor.eventKey;
 }
 
@@ -227,6 +242,8 @@ function updateEvent(holder, fields) {
  * Set fields on the holder and its draft. Event fields another tab has written
  * to the draft since are taken over first, in the same transaction, so a tab
  * that does not know of a key never writes it away.
+ * @returns {Promise<boolean>} false when it could not be stored; the person was
+ *     told, and the holder has the fields all the same
  */
 async function updateDraft(holder, fields, wholeEvent = false) {
     if (holder.saving) await holder.saving.catch(() => {});
@@ -235,7 +252,7 @@ async function updateDraft(holder, fields, wholeEvent = false) {
         const now = { ...eventFields(from), signing: from.signing };
         return { ...now, ...fieldsFrom(fields, now, all) };
     };
-    let mine = null, stored = null, savedEvent = holder.savedEvent;
+    let mine = null, stored = null, savedEvent = holder.savedEvent, written = true;
     const settle = (all) => {
         stored = all.find(d => d.id === id);
         if (stored) savedEvent = draftEventText(stored);
@@ -253,10 +270,12 @@ async function updateDraft(holder, fields, wholeEvent = false) {
         });
         if (stored) savedEvent = draftEventText(stored);
     } catch (e) {
+        written = false;
         draftNotSaved(e);
     }
     if (!mine) settle([]); // no drafts, or no storage
     Object.assign(holder, mine, { signing: mine.signing || holder.signing, savedEvent });
+    return written;
 }
 
 /** Take over what another tab has written to the editor's draft since. */
@@ -272,7 +291,7 @@ const pastStartsAllowed = new Set();
 
 /**
  * Ask what has to be asked before this phone signs something. Most shares ask
- * nothing.
+ * nothing. Changes nothing: going back leaves the script and its event as they were.
  * @returns {Promise<boolean>} false when the person wants to go back
  */
 async function readyToShare() {
@@ -281,28 +300,24 @@ async function readyToShare() {
     if (!signsShare(own)) return true;
     const { editor } = own;
 
-    const lost = editor.eventKey;
-    if (lost && !(await eventKeys.get(lost))) {
-        if (!(await askConfirm('This phone no longer holds the key for “' + eventNameFor(editor) + '”. '
-            + 'Sharing now makes a new key and a new badge. People who joined with the old badge will be told '
-            + 'this is not from their event, so announce the new one.', 'Make a new badge', 'Go back', true))) return false;
-        // Unless another tab has made the new key by now
-        await updateEvent(editor, now => now.eventKey === lost ? { eventKey: null, scriptId: null, revision: null } : {});
-    }
+    const lost = editor.eventKey && !(await eventKeys.get(editor.eventKey)) ? editor.eventKey : null;
+    if (lost && !(await askConfirm('This phone no longer holds the key for “' + eventNameFor(editor) + '”. '
+        + 'Sharing now makes a new key and a new badge. People who joined with the old badge will be told '
+        + 'this is not from their event, so announce the new one.', 'Make a new badge', 'Go back', true))) return false;
 
     // Asked once per start time. Handing a running event to a latecomer signs
     // nothing new, so it asks nothing.
-    const now = Date.now();
-    const past = (await chosenScripts(own)).find(({ event, holder }) => {
+    for (const { title, event, holder } of await chosenScripts(own)) {
         const { startTime, endTime } = event;
-        if (!(new Date(startTime).getTime() < now) || pastStartsAllowed.has(startTime)) return false;
-        return holder.signedStart !== startTime || new Date(endTime).getTime() <= now;
-    });
-    if (!past) return true;
-    if (!(await askConfirm('“' + past.title + '” starts ' + startDisplay(past.event)
-        + ', which has already passed. Sign and share it anyway?', 'Share anyway', 'Go back', true))) return false;
-    pastStartsAllowed.add(past.event.startTime);
-    return readyToShare(); // another script may have another start
+        const now = Date.now();
+        if (!(new Date(startTime).getTime() < now) || pastStartsAllowed.has(startTime)) continue;
+        if (holder.signedStart === startTime && new Date(endTime).getTime() > now) continue;
+        if (!(await askConfirm('“' + title + '” starts ' + startDisplay(event)
+            + ', which has already passed. Sign and share it anyway?', 'Share anyway', 'Go back', true))) return false;
+        pastStartsAllowed.add(startTime);
+    }
+    if (lost) newKeyAllowed.add(lost);
+    return true;
 }
 
 // ═══════════════════════════════════════════════════════════════════════════

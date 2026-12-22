@@ -266,6 +266,50 @@ test('a lost key is said before a new badge is made', async ({ page }) => {
     expect(second.scriptId).not.toBe(first.scriptId); // nothing ties it to the old event
 });
 
+test('going back after "Make a new badge" keeps the old badge within reach', async ({ page }) => {
+    await h.newScript(page, { title: 'Long ago', minutes: -120 });
+    await page.click('#btn-copy-code');
+    await page.click('#app-confirm-yes');
+    await expect.poll(() => page.evaluate(() => window.__clips.length)).toBe(1);
+    const first = await h.openShared(page, await page.evaluate(() => window.__clips[0]));
+    const backup = await saveBackup(page);
+    await page.evaluate((key) => { pastStartsAllowed.clear(); return eventKeys.remove(key); }, first.key);
+
+    await page.click('#btn-copy-code');
+    await expect(page.locator('#app-confirm-msg')).toContainText('This phone no longer holds the key');
+    await page.click('#app-confirm-yes');
+    await expect(page.locator('#app-confirm-msg')).toContainText('which has already passed');
+    await page.click('#app-confirm-no');
+    await expect(page.locator('#app-confirm')).toBeHidden();
+    expect(await h.keysHere(page)).toHaveLength(0);
+    expect((await h.draftsHere(page))[0]).toMatchObject({ eventKey: first.key, scriptId: first.scriptId });
+
+    await page.locator('#review-event .ev-key').click();
+    await loadBackup(page, backup);
+    await expect(page.locator('#ek-status')).toContainText('Loaded the key', { timeout: 20000 });
+    await page.click('#btn-ek-done');
+    await page.click('#btn-copy-code');
+    await page.click('#app-confirm-yes'); // the start time only
+    await expect.poll(() => page.evaluate(() => window.__clips.length)).toBe(2);
+    expect(await h.openShared(page, await page.evaluate(() => window.__clips[1]))).toMatchObject({ key: first.key, scriptId: first.scriptId });
+});
+
+test('a key the script cannot be tied to is not used, and nothing goes out', async ({ page }) => {
+    await h.newScript(page, { title: 'Full phone' });
+    await page.evaluate(() => {
+        window.__update = draftManager.updateDrafts;
+        draftManager.updateDrafts = async () => { throw new DOMException('full', 'QuotaExceededError'); };
+    });
+    await page.click('#btn-copy-code');
+    await expect(page.locator('#share-feedback')).toContainText('nothing was sent');
+    expect(await page.evaluate(() => window.__clips.length)).toBe(0);
+    expect(await h.keysHere(page)).toHaveLength(0);
+
+    await page.evaluate(() => { draftManager.updateDrafts = window.__update; });
+    expect((await h.openShared(page, await h.copyCode(page))).state).toBe('signed');
+    expect(await h.keysHere(page)).toHaveLength(1);
+});
+
 test('a key can be kept longer, and deleted', async ({ page }) => {
     await h.newScript(page, { title: 'Yearly' });
     await h.copyCode(page);
