@@ -941,6 +941,9 @@ eventKeys.purge().catch(() => {}); // no storage: there are no keys either
     }
 })();
 
+// From here on a file that fails to load is not one the app needs to start
+window.appStarted = true;
+
 // @standalone-strip-begin  (build-standalone.py and buildBundledHTML drop
 // everything up to the end marker: a standalone copy has no sw.js beside it)
 // Register Service Worker (only works on HTTPS/localhost, silently skips file://)

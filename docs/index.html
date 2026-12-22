@@ -1263,10 +1263,13 @@
         } catch (e) {}
         /* One of the app's files did not load, for example because the signal was
            lost halfway through an update: open the single-file copy instead, with
-           the same event. */
+           the same event. Not for a script somebody else put in the page, not once
+           the app has started (appStarted, set by app-start.js), and not from a
+           single-file copy, which has no manifest link and would only reload itself. */
         window.addEventListener('error', function (e) {
             var t = e.target;
-            if (t && t.tagName === 'SCRIPT' && t.getAttribute('src') && /^https?:$/.test(location.protocol)) {
+            if (!window.appStarted && t && t.tagName === 'SCRIPT' && /^(js|lib)\//.test(t.getAttribute('src'))
+                && document.querySelector('link[rel="manifest"]') && /^https?:$/.test(location.protocol)) {
                 location.replace('conductor.html' + location.search + location.hash);
             }
         }, true);
