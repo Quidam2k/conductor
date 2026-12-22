@@ -1,4 +1,6 @@
 const { test, expect } = require('@playwright/test');
+const fs = require('fs');
+const path = require('path');
 const { loadApp } = require('./fixtures/load-app');
 
 // The encoder keeps the exact JSON text beside a decoded event, and can send an
@@ -19,18 +21,8 @@ const script = (extra = {}) => ({
 
 // Old links are compared, copied and scanned as strings: the bytes stay put.
 test('an unsigned event encodes to the same bytes as build v82', () => {
-    const { execSync } = require('child_process');
-    const { readFileSync } = require('fs');
-    const path = require('path');
-    const repo = path.join(__dirname, '..');
-    let old;
-    try {
-        old = execSync('git show 1bd902d:docs/js/eventEncoder.js', { cwd: repo, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
-    } catch (e) {
-        test.skip(true, 'build v82 is not in this copy of the history');
-    }
-    const read = (f) => readFileSync(path.join(repo, 'docs', f), 'utf8');
-    const before = loadApp({ sources: [read(ENCODER[0]), read(ENCODER[1]), read(ENCODER[2]), old] });
+    const read = (f) => fs.readFileSync(path.join(__dirname, f), 'utf8');
+    const before = loadApp({ sources: [read('../docs/lib/pako.min.js'), read('fixtures/old-app-v82.js')] });
     for (const extra of [{}, { description: 'd "q" \u2028 \ud83d\ude00', repeatCount: 3, visualMode: 'vertical' }, { briefing: { role: 'x' } }]) {
         const make = (run) => run('embeddedEventToEvent')(run('validateAndComplete')({
             ...script(extra), timeline: [{ id: 'a1', time: START, action: 'Go' }],
