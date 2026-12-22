@@ -625,7 +625,7 @@ const CODE_STATUS = {
         detail: 'This copy can\'t show it came from your organizer. Ask for one with the badge.' },
     'changed': { secondTap: true,
         line: 'The signature does not check out.',
-        detail: 'This code claims a signature that does not fit its words, so there is no badge to show. Ask your organizer for a new copy.' },
+        detail: 'This code claims a signature that this app can\'t accept, so there is no badge to show. Ask your organizer for a new copy.' },
     'not-script': { secondTap: true,
         line: 'This is not a script this app can play.',
         detail: 'It may be damaged or incomplete, or made for something else. Ask for a new copy.' },
@@ -1177,7 +1177,7 @@ async function readKeyFile(bytes) {
     try {
         const data = JSON.parse(new TextDecoder().decode(bytes));
         const secret = fromCodeText(data.secret, 32);
-        if (!fromCodeText(data.key, 65) || !secret || !isCleanEventName(data.name)) throw new Error('bad field');
+        if (!fromCodeText(data.key, 65) || !secret) throw new Error('bad field');
         const now = Date.now();
         const record = {
             key: data.key, name: data.name, secret: secret.buffer,
@@ -1188,7 +1188,8 @@ async function readKeyFile(bytes) {
                 .map(({ id, revision, signedMinutes, sig, endsAt }) => ({ id, revision, signedMinutes, sig, endsAt })),
             taken: new Map(), sealedSinceImport: [], heldUntil: 0,
         };
-        // Both halves must belong together, or it would sign codes nobody can check.
+        // Sign something and open it again: both halves must belong together and
+        // the name be one this app signs, or its codes would not check out.
         const probe = '{"title":"","ev":{}}';
         await sealText(probe, await signerFor(record), { scriptId: 'probe', revision: 1, signedMinutes: 1 });
         return record;

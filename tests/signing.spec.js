@@ -175,6 +175,13 @@ test('a signed text that is not a playable script says so', async () => {
     expect((await expectRefused('{"title":"x"}', 'not-script')).problem).toContain('missing required fields');
 });
 
+test('nothing goes out that would not check out', async () => {
+    const { signer } = await sealed();
+    const other = await newSigner();
+    await expect(sealText(JSON.stringify(script()), { ...signer, key: other.key }, STAMP)).rejects.toThrow('Signing this script failed');
+    await expect(sealText(JSON.stringify(script()), { ...signer, name: 'a\u200Cb' }, STAMP)).rejects.toThrow('Signing this script failed');
+});
+
 test('several scripts are never opened or sealed as one', async () => {
     const { signer } = await sealed();
     await expectRefused(JSON.stringify(script({ scripts: [] })), 'not-script');
@@ -214,6 +221,8 @@ test('without WebCrypto a signed script is uncheckable, and a broken one is stil
         expect(r.event.title).toBe('Freeze');
         expect((await open(text + ' ')).state).toBe('changed');
         expect((await open(JSON.stringify(script()))).state).toBe('unsigned');
+        const notAKey = 'BQ' + JSON.parse(text).ev.k.slice(2); // first byte 5
+        expect((await open(text.replace(JSON.parse(text).ev.k, notAKey))).state).toBe('changed');
     }
 });
 

@@ -204,7 +204,8 @@ test('a key file that is wrong, damaged, forged or too old', async () => {
     }
     expect(rows()).toEqual([]);
     const odd = await keys.importLocked(await lock({ ...good, createdAt: 'x', extra: 1, scripts: [{ id: '__proto__' }, { id: 'abcd2345', revision: -1 },
-        { revision: 1, signedMinutes: 1, sig: 'A'.repeat(86), endsAt: 1 }, { id: 'abcd2345', revision: 1000001, signedMinutes: 1, sig: 'A'.repeat(86), endsAt: 1 }] }), 'pass');
+        { revision: 1, signedMinutes: 1, sig: 'A'.repeat(86), endsAt: 1 }, { id: 'abcd2345', revision: 1000001, signedMinutes: 1, sig: 'A'.repeat(86), endsAt: 1 },
+        { id: 'abcd2345', revision: 1, signedMinutes: 1, sig: 'short', endsAt: 1 }] }), 'pass');
     expect(odd).toMatchObject({ key: a.key, createdAt: clock.now, scripts: [] });
 
     const { key } = await keys.create('Old');
@@ -331,14 +332,14 @@ test('a key file never removes a key, shortens it or stops it signing', async ()
     await keys.seal(key, text({ repeatUntil: '2031-03-01T00:00:00.000Z' }), id);
     const before = (await keys.get(key)).expiresAt;
     expect(before).toBe(Date.parse('2031-03-01T00:00:00.000Z') + 7 * DAY);
-    expect(await read([claim(5, 1)])).toMatchObject({ expiresAt: before });
+    expect(await read([claim(500, 1)])).toMatchObject({ expiresAt: before, scripts: [{ id: 'other234' }, { id: 'abcd2345', revision: 500 }] });
     // Signing something else does not let the false end through either.
     await keys.seal(key, text());
     expect((await keys.get(key)).expiresAt).toBe(before);
 
     // Numbers beyond the limit are not taken over; at the limit, a new script still works.
     await read([claim(1e9, END), claim(1000001, END)]);
-    expect((await keys.seal(key, text({ title: 'z' }), id)).revision).toBeLessThan(500);
+    expect((await keys.seal(key, text({ title: 'z' }), id)).revision).toBe(601);
     await read([claim(1000000, END)]);
     await expect(keys.seal(key, text({ title: 'z2' }), id)).rejects.toMatchObject({ code: 'REVISION_LIMIT' });
     await expect(keys.seal(key, text({ title: 'z2' }), { scriptId: 'fresh234', afterRevision: 1e9 })).rejects.toMatchObject({ code: 'REVISION_LIMIT' });
