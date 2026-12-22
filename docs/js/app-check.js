@@ -264,7 +264,9 @@ function drawStatus(box, opened, status, redraw) {
     }
 }
 
+/** After a tap that changed the status: the focus reads it, so it is not also announced. */
 function focusStatus(box) {
+    clearTimeout(announceTimer);
     const line = box.querySelector('.code-line');
     if (line) line.focus();
 }
@@ -330,6 +332,8 @@ function renderCodeStatus() {
     if (!status) return;
 
     drawStatus(box, code.opened, status, renderCodeStatus);
+    // A long warning must not push the start time out of sight
+    if (status.needsSecondTap) box.querySelector('.code-line').after(make('p', '', 'Starts ' + formatLocalStart(state.event).timeStr + '.'));
     if (code.whole) {
         const several = code.whole.opened.scripts.length;
         box.append(make('p', 'code-small', 'Script ' + (code.whole.index + 1) + ' of ' + several + ' in the code you opened. Go Back to pick another.'));

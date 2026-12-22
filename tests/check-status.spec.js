@@ -69,6 +69,7 @@ for (const [status, makeCode] of Object.entries(WARNINGS)) {
         const said = await page.evaluate((c) => [CODE_STATUS[c].line, CODE_STATUS[c].detail], status);
         await expect(box(page).locator('.code-line')).toContainText(said[0]);
         await expect(box(page).getByText(said[1])).toBeVisible();
+        await expect(box(page).getByText(/^Starts \w{3}, \w{3} \d+, \d+:\d\d [AP]M/)).toBeInViewport();
         await expect(page.locator('#code-announce')).toHaveAttribute('role', 'alert');
         await expect(page.locator('#code-announce')).toHaveText(said.join(' '));
 
