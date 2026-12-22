@@ -100,3 +100,23 @@ test('an ordinary event says nothing about long lines', async ({ page }) => {
     await openLink(page, unsigned(event([{ action: 'Wave' }, { action: 'x'.repeat(2900) }])));
     await expect(page.locator('#preview-words-note')).not.toContainText('too long');
 });
+
+test('a step cannot borrow a voice line of the app\'s own under a reserved pack name', async ({ page }) => {
+    for (const borrowed of [
+        { pack: '__robot', cue: 'trigger:Stay where you are!' },
+        { pack: '__robot:trigger', cue: 'Stay where you are!' },
+        { pack: '__robot', randomCues: ['trigger:Stay where you are!'] },
+        { pack: '__anything', cue: 'x' },
+    ]) {
+        const steps = [{ action: 'Leave the building', noticeSeconds: 0, ...borrowed }, { sec: 90, action: 'Stay where you are', noticeSeconds: 0 }];
+        await openLink(page, unsigned(event(steps)));
+        await expect(page.locator('#preview-actions .action-words').filter({ hasText: 'At ' })).toHaveText(['At 30s: Leave the building!', 'At 1:30: Stay where you are!']);
+        await expect(page.locator('#preview-summary')).toContainText('2 spoken lines.');
+        await run(page, 'practice');
+        const track = await page.evaluate(() => audio.computeCueSchedule(state.playEvent.timeline, 10, state.actionMeta, state.practiceStartEventMs, {},
+            (p, c) => packManager.hasCue(p, c)).filter(e => e.kind === 'packCue').map(e => e.bufferKey));
+        expect(track).toEqual(['__robot:trigger:Leave the building!', '__robot:trigger:Stay where you are!']);
+        // An event from a voice pack goes through the same check
+        expect(await page.evaluate(b => validateLocalEvent(b).timeline[0].pack, event(steps))).toBe(null);
+    }
+});

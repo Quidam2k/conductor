@@ -453,6 +453,16 @@ function briefingOr(value) {
     return Object.fromEntries(Object.entries(value).map(([field, v]) => [field, textOr(v)]));
 }
 
+/**
+ * A pack's name, or null. Names that start with "__" are the app's own (the
+ * robot voice keeps its lines under one), and no pack can be installed under
+ * them: a step that uses one would play the line of another step.
+ */
+function packOr(value) {
+    const id = textOr(value);
+    return id && id.startsWith('__') ? null : id;
+}
+
 /** A step's fields, each of the kind the app reads. Fixed choices come after. */
 function readStep(step) {
     return {
@@ -469,7 +479,7 @@ function readStep(step) {
         icon: textOr(step.icon),
         cue: textOr(step.cue),
         fallbackText: textOr(step.fallbackText),
-        pack: textOr(step.pack),
+        pack: packOr(step.pack),
         randomCues: listOr(step.randomCues, textOr),
     };
 }
