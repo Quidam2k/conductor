@@ -540,8 +540,7 @@ function drawSteps(evt, hasCue) {
 }
 
 /** The step list, again once it is known which recordings are on this phone. */
-async function renderSteps(evt) {
-    drawSteps(evt, () => false);
+async function renderStepsAgain(evt) {
     const packs = [...new Set(evt.timeline.filter(a => a.pack).map(a => a.pack))];
     if (!packs.length) return;
     const cues = new Map();

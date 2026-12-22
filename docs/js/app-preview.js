@@ -31,11 +31,49 @@ async function checkClockSkew() {
     } catch (e) { /* offline or blocked — no warning beats a wrong one */ }
 }
 
+/** Empty the whole preview, so no word of an earlier event can stay on it. */
+function clearPreview() {
+    for (const id of ['code-status', 'preview-title', 'preview-desc', 'preview-start', 'preview-count', 'preview-duration',
+        'preview-briefing', 'preview-summary', 'preview-actions', 'preview-words-note', 'preview-pack-hint']) $(id).textContent = '';
+    for (const id of ['code-status', 'preview-calls-itself', 'preview-briefing', 'preview-pack-hint']) $(id).style.display = 'none';
+    for (const id of ['preview-banner', 'preview-parse-banner']) hideBanner(id);
+}
+
+/** Practice and Go Live, only for an event that is on screen in full. */
+function allowPlaying(on) {
+    for (const id of ['btn-start-practice', 'btn-go-live']) $(id).disabled = !on;
+}
+
+function previewFailed(e) {
+    console.error('Preview failed:', e);
+    clearPreview();
+    allowPlaying(false);
+    showBanner('preview-banner', 'This event can’t be shown, so it can’t be played here either. Ask for a new copy of it.', 'warning');
+}
+
 function renderPreview() {
     const evt = state.event;
     if (!evt) return;
     checkClockSkew();
 
+    clearPreview();
+    try {
+        drawPreview(evt);
+        allowPlaying(true);
+    } catch (e) {
+        previewFailed(e);
+        return;
+    }
+    renderStepsAgain(evt).catch((e) => { if (state.event === evt) previewFailed(e); });
+
+    // Pack hint: check for missing packs
+    renderPackHint(evt);
+
+    // Warn about unresolvable cues before the user commits to practice/live.
+    updatePreviewCueBanner(evt);
+}
+
+function drawPreview(evt) {
     renderCodeStatus();
     $('preview-title').textContent = plainLabel(evt.title);
     $('preview-desc').textContent = evt.description || '';
@@ -59,7 +97,7 @@ function renderPreview() {
         $('preview-duration').textContent = '0s';
     }
 
-    renderSteps(evt);
+    drawSteps(evt, () => false);
 
     // Briefing panel
     renderBriefing(evt.briefing, 'preview-briefing', false);
@@ -70,12 +108,6 @@ function renderPreview() {
         ? 'Repeats stop at ' + new Date(run.endTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
             + ', the limit for this event.'
         : null);
-
-    // Pack hint: check for missing packs
-    renderPackHint(evt);
-
-    // Warn about unresolvable cues before the user commits to practice/live.
-    updatePreviewCueBanner(evt);
 }
 
 /**

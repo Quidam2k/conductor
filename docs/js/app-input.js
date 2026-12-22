@@ -485,12 +485,15 @@ function renderBriefing(briefing, containerId, collapsible) {
     const container = $(containerId);
     if (!container) return;
 
-    if (!briefing || Object.keys(briefing).length === 0) {
+    // Nothing of the event before this one may stay behind
+    const panel = collapsible ? container.querySelector('.briefing-panel') : container;
+    panel.textContent = '';
+    if (collapsible) container.querySelector('summary').textContent = 'Briefing';
+    if (!briefing || !Object.values(briefing).some(Boolean)) {
         container.style.display = 'none';
         return;
     }
 
-    const panel = collapsible ? container.querySelector('.briefing-panel') : container;
     let html = '<dl>';
 
     if (briefing.role) {
@@ -525,11 +528,8 @@ function renderBriefing(briefing, containerId, collapsible) {
     });
 
     // Update summary text for collapsible
-    if (collapsible) {
-        const summary = container.querySelector('summary');
-        if (summary && briefing.role) {
-            summary.textContent = 'Briefing — ' + briefing.role;
-        }
+    if (collapsible && briefing.role) {
+        container.querySelector('summary').textContent = 'Briefing — ' + briefing.role;
     }
 
     container.style.display = '';
