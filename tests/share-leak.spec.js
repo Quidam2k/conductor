@@ -287,6 +287,66 @@ test('the lock does not follow a different event or the editor', async ({ page }
     expect(made.code.startsWith('v1_')).toBe(true);
 });
 
+test('the password box holds for the script it was filled in for, and for no other', async ({ page }) => {
+    const review = async (title) => {
+        await waitForScreen(page, 'screen-editor-info');
+        await page.fill('#ed-title', title);
+        await page.click('#btn-ed-next1');
+        await page.click('#btn-add-action');
+        await page.fill('.ed-action-text', 'Wave');
+        await page.click('.ed-btn-save');
+        await page.click('#btn-ed-next2');
+        await waitForScreen(page, 'screen-editor-review');
+    };
+    const copy = async () => {
+        const n = await page.evaluate(() => window.__clips.length);
+        await page.click('#btn-copy-code');
+        await expect.poll(() => page.evaluate(() => window.__clips.length), { timeout: 15000 }).toBe(n + 1);
+        return page.evaluate(() => window.__clips[window.__clips.length - 1]);
+    };
+    await page.goto('/');
+    const theirs = await makeCode(page);
+    await page.click('#btn-create');
+    await review('Mine');
+    await page.check('#chk-encrypt');
+    await page.fill('#ed-pwd', PW);
+    await page.fill('#ed-pwd-confirm', PW);
+
+    // To Preview and back, and to the steps and back: still ticked, still locked
+    await page.click('#btn-preview-from-editor');
+    await waitForScreen(page, 'screen-preview');
+    await page.click('#btn-preview-back');
+    await waitForScreen(page, 'screen-editor-review');
+    await expect(page.locator('#chk-encrypt')).toBeChecked();
+    await expect(page.locator('#pwd-fields')).toBeVisible();
+    expect((await copy()).startsWith('v1f_')).toBe(true);
+    await page.click('#btn-ed-back2');
+    await page.click('#btn-ed-next2');
+    await waitForScreen(page, 'screen-editor-review');
+    expect((await copy()).startsWith('v1f_')).toBe(true);
+
+    // Somebody else's open event goes out as it came
+    await page.evaluate(() => transitionTo('input'));
+    await page.fill('#input-paste', theirs);
+    await page.click('#btn-load');
+    await waitForScreen(page, 'screen-preview');
+    await page.click('#btn-share-qr-preview');
+    await expect(page.locator('#qr-display-overlay')).toBeVisible();
+    expect(await page.evaluate(() => [isProtectedShare(), state.sharePassword])).toEqual([false, null]);
+    expect((await page.evaluate(() => getShareEncoded())).startsWith('v1_')).toBe(true);
+    await page.click('#btn-qr-display-close');
+    await page.click('#btn-preview-back');
+
+    // Another script starts with an empty box, and nothing was stored
+    await page.click('#btn-create');
+    await review('Another');
+    await expect(page.locator('#chk-encrypt')).not.toBeChecked();
+    await expect(page.locator('#ed-pwd')).toHaveValue('');
+    expect((await copy()).startsWith('v1_')).toBe(true);
+    const kept = await page.evaluate(async () => JSON.stringify([{ ...localStorage }, { ...sessionStorage }, await draftManager.listDrafts()]));
+    expect(kept).not.toContain(PW);
+});
+
 // A password box left ticked in the editor belongs to a different event; it
 // must not re-lock an unlocked event under another password.
 test('an unlocked event keeps its own locked code even with a stale editor password', async ({ page }) => {

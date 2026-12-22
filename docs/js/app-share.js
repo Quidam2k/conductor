@@ -141,13 +141,17 @@ function renderEditorReview() {
     const evt = state.event;
     if (!evt) return;
 
-    // Reset password protection UI
-    $('chk-encrypt').checked = false;
-    $('pwd-fields').style.display = 'none';
-    $('ed-pwd').value = '';
-    $('ed-pwd-confirm').value = '';
-    $('ed-pwd-error').textContent = '';
-    clearSharePassword();
+    // The password box stays as it is for the script it was filled in for, and
+    // starts empty for any other
+    if (state.passwordFor !== state.editor) {
+        state.passwordFor = state.editor;
+        $('chk-encrypt').checked = false;
+        $('pwd-fields').style.display = 'none';
+        $('ed-pwd').value = '';
+        $('ed-pwd-confirm').value = '';
+        $('ed-pwd-error').textContent = '';
+        clearSharePassword();
+    }
 
     $('review-title').textContent = evt.title;
     $('review-desc').textContent = evt.description || '';
@@ -291,8 +295,10 @@ function validateSharePassword() {
     // An unlocked protected event goes out as its own locked code; the
     // password box (left over from an editor session) plays no part.
     if (isUnlockedProtectedEvent()) return true;
+    // Nor does it for an event somebody else made, or another script.
+    const own = currentOwnShare();
     const chk = $('chk-encrypt');
-    if (!chk || !chk.checked) {
+    if (!chk || !chk.checked || !own || own.editor !== state.passwordFor) {
         clearSharePassword();
         return true;
     }
