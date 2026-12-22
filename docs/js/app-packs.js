@@ -257,22 +257,27 @@ function createDraftCard(draft, inEvent) {
         ? new Date(draft.lastModified).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
         : '';
     const actionCount = Array.isArray(draft.actions) ? draft.actions.length : 0; // always a number
-    const title = escapeHtml(draft.title || 'Untitled');
-    const button = (name, cls, label, does) =>
-        `<button class="btn-small ${cls} draft-${name}-btn" data-draft-id="${escapeHtml(draft.id)}" aria-label="${label}: ${does} ${title}">${label}</button>`;
+    const title = draft.title || 'Untitled';
     card.innerHTML = `
         <div class="draft-card-info">
-            <div class="draft-card-title">${title}</div>
+            <div class="draft-card-title">${escapeHtml(title)}</div>
             <div class="draft-card-meta">${actionCount} action${actionCount !== 1 ? 's' : ''} &middot; ${escapeHtml(modified)}</div>
         </div>
-        <div class="draft-card-actions">
-            ${button('load', 'btn-primary', 'Load', 'open')}
-            ${inEvent ? '' : button('add', 'btn-outline', 'Add a script', 'to the event of')}
-            ${button('copy', 'btn-outline', 'Copy', 'save a copy of')}
-            ${button('export', 'btn-outline', 'Export', 'save as a file')}
-            ${button('delete', 'btn-outline btn-warn', 'Del', 'delete')}
-        </div>
+        <div class="draft-card-actions"></div>
     `;
+    const button = (name, cls, label, does) => {
+        const btn = document.createElement('button');
+        btn.className = `btn-small ${cls} draft-${name}-btn`;
+        btn.dataset.draftId = draft.id;
+        btn.setAttribute('aria-label', `${label}: ${does} ${title}`);
+        btn.textContent = label;
+        card.querySelector('.draft-card-actions').append(btn);
+    };
+    button('load', 'btn-primary', 'Load', 'open');
+    if (!inEvent) button('add', 'btn-outline', 'Add a script', 'to the event of');
+    button('copy', 'btn-outline', 'Copy', 'save a copy of');
+    button('export', 'btn-outline', 'Export', 'save as a file');
+    button('delete', 'btn-outline btn-warn', 'Del', 'delete');
     return card;
 }
 
