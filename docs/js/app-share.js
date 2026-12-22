@@ -141,13 +141,17 @@ function renderEditorReview() {
     const evt = state.event;
     if (!evt) return;
 
-    // Reset password protection UI
-    $('chk-encrypt').checked = false;
-    $('pwd-fields').style.display = 'none';
-    $('ed-pwd').value = '';
-    $('ed-pwd-confirm').value = '';
-    $('ed-pwd-error').textContent = '';
-    clearSharePassword();
+    // The password box stays as it is for the script it was filled in for, and
+    // starts empty for any other
+    if (state.passwordFor !== state.editor) {
+        state.passwordFor = state.editor;
+        $('chk-encrypt').checked = false;
+        $('pwd-fields').style.display = 'none';
+        $('ed-pwd').value = '';
+        $('ed-pwd-confirm').value = '';
+        $('ed-pwd-error').textContent = '';
+        clearSharePassword();
+    }
 
     $('review-title').textContent = evt.title;
     $('review-desc').textContent = evt.description || '';
@@ -291,8 +295,10 @@ function validateSharePassword() {
     // An unlocked protected event goes out as its own locked code; the
     // password box (left over from an editor session) plays no part.
     if (isUnlockedProtectedEvent()) return true;
+    // Nor does it for an event somebody else made, or another script.
+    const own = currentOwnShare();
     const chk = $('chk-encrypt');
-    if (!chk || !chk.checked) {
+    if (!chk || !chk.checked || !own || own.editor !== state.passwordFor) {
         clearSharePassword();
         return true;
     }
@@ -318,19 +324,19 @@ function validateSharePassword() {
 
 /**
  * Get the encoded event string, encrypted if password is set.
+ * @param {Object} [choice] - what to send, as it was when the button was pressed
  * @returns {Promise<string>} Encoded event string (v1_, or v1f_/v1e_ when locked)
  */
-async function getShareEncoded() {
+async function getShareEncoded(choice = currentChoice(), password = state.sharePassword) {
     // An event this phone unlocked travels on as the identical locked code.
     // Checked first: it wins over a password box left ticked from an earlier
     // editor session, which belongs to a different event.
     if (isUnlockedProtectedEvent()) return state.codeSource.lockedCode;
-    const plain = await shareText();
-    if (!state.sharePassword) return encodeText(plain);
+    const plain = await shareText(choice);
+    if (!password) return encodeText(plain);
     // Locking takes a noticeable moment and gives a different code each time,
     // so one event + password is locked once: the QR, the link and the file
     // then all carry the same code, and presses made at once share the work.
-    const password = state.sharePassword;
     const cached = state.shareCache;
     if (cached && cached.plain === plain && cached.password === password) return cached.promise;
     const entry = { plain, password, promise: encodeTextEncrypted(plain, password) };
@@ -359,7 +365,7 @@ function isProtectedShare() {
  * the locked code (message previews, file lists, AirDrop banners), so a
  * protected event gets neutral ones.
  */
-function shareMeta() {
+function shareMeta(choice = currentChoice()) {
     if (isProtectedShare()) {
         return {
             title: 'Conductor event',
@@ -367,7 +373,7 @@ function shareMeta() {
             filename: 'conductor-event.html',
         };
     }
-    const { title, description } = sharedThing();
+    const { title, description } = sharedThing(choice);
     return {
         title,
         text: description || 'Join this Conductor event!',
@@ -380,11 +386,12 @@ function shareMeta() {
  * the code. Null when the person went back or it cannot be shared; they know.
  * @returns {Promise<string|null>}
  */
-async function encodedToShare() {
+async function encodedToShare(choice = currentChoice()) {
     if (!state.event || !validateSharePassword()) return null;
+    const password = state.sharePassword; // the one in force at the press, too
     try {
-        if (!(await readyToShare())) return null;
-        return await getShareEncoded();
+        if (!(await readyToShare(choice)) || choice.event !== state.event) return null;
+        return await getShareEncoded(choice, password);
     } catch (e) {
         const msg = 'Could not share this. ' + e.message;
         if (state.mode === 'editor-review') showShareFeedback(msg, 8000);
@@ -411,11 +418,12 @@ async function copyShareableLink() {
 }
 
 async function webShareEvent() {
-    const encoded = await encodedToShare();
+    const choice = currentChoice();
+    const encoded = await encodedToShare(choice);
     if (!encoded) return;
     try {
         const url = shareBaseUrl() + '#' + encoded;
-        const meta = shareMeta();
+        const meta = shareMeta(choice);
         await navigator.share({ title: meta.title, text: meta.text, url: url });
     } catch (e) {
         // User cancelled or share failed — no feedback needed
@@ -476,14 +484,17 @@ async function buildBundledHTML(encoded) {
     return html;
 }
 
-/** Offer a file to the share sheet, or download it. True if it was downloaded. */
+/**
+ * Offer a file to the share sheet, or download it.
+ * @returns {Promise<'shared'|'cancelled'|'downloaded'>}
+ */
 async function shareOrDownload(file) {
     if (navigator.canShare && navigator.canShare({ files: [file] })) {
         try {
             await navigator.share({ files: [file] });
-            return false;
+            return 'shared';
         } catch (e) {
-            if (e.name === 'AbortError') return false; // closed the share sheet
+            if (e.name === 'AbortError') return 'cancelled'; // closed the share sheet
             // Refused, e.g. preparing the file outlasted the tap: download it
         }
     }
@@ -494,7 +505,7 @@ async function shareOrDownload(file) {
     a.click();
     document.body.removeChild(a);
     URL.revokeObjectURL(a.href);
-    return true;
+    return 'downloaded';
 }
 
 async function shareVoicePackZip(triggerBtn) {
@@ -503,7 +514,7 @@ async function shareVoicePackZip(triggerBtn) {
     try {
         const zipBuffer = await packManager.exportSyntheticPackZip();
         const file = new File([zipBuffer], 'my-voice-pack.zip', { type: 'application/zip' });
-        if (await shareOrDownload(file)) showShareFeedback('Download started!');
+        if (await shareOrDownload(file) === 'downloaded') showShareFeedback('Download started!');
     } catch (e) {
         showShareFeedback('Share failed — ' + (e.message || 'could not export pack.'));
     } finally {
@@ -526,14 +537,15 @@ function updateBlocksFile() {
 
 async function shareBundleFile(includeEvent, triggerBtn) {
     if (updateBlocksFile()) return;
-    const encoded = includeEvent ? await encodedToShare() : null;
+    const choice = currentChoice();
+    const encoded = includeEvent ? await encodedToShare(choice) : null;
     if (includeEvent && !encoded) return;
+    const filename = includeEvent && state.event ? shareMeta(choice).filename : 'conductor.html';
     const origText = triggerBtn ? triggerBtn.textContent : '';
     if (triggerBtn) { triggerBtn.disabled = true; triggerBtn.textContent = 'Preparing...'; }
     try {
         const html = await buildBundledHTML(encoded);
         if (updateBlocksFile()) return; // it came in meanwhile
-        const filename = includeEvent && state.event ? shareMeta().filename : 'conductor.html';
         const file = new File([html], filename, { type: 'text/html' });
 
         // Try native file sharing

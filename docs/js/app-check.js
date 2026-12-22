@@ -73,6 +73,7 @@ async function showDecoded(embedded, { lockedCode = null, reloadAs = null } = {}
     const gen = enterGen;
     const text = originalText(embedded);
     const opened = text === null ? unsignedCopy(embedded) : await openCode(text);
+    eventKeys.noteSeen(opened).catch(() => {}); // no storage: there are no keys either
     if (turn !== openTurn || gen !== enterGen) return false;
 
     if (opened.kind === 'several') {
@@ -128,39 +129,54 @@ function readyBadge(opened) {
     return (opened && opened.key && readyBadges.get(badgeId(opened))) || null;
 }
 
-/** Two word pairs on their colours, read out as plain words. */
-function badgeWords(badge) {
-    const p = make('p', 'code-badge');
+/** Fill an element with two word pairs on their colours, read out as plain words. */
+function showBadge(el, badge) {
+    el.textContent = '';
     badge.pairs.forEach((pair, i) => {
-        if (i) p.append(make('span', 'sr-only', ', '));
-        const el = make('span', 'code-badge-pair', pair.text);
-        el.style.background = pair.color;
-        el.style.color = BADGE_INK;
-        p.append(el);
+        if (i) el.append(make('span', 'sr-only', ', '));
+        const span = make('span', 'code-badge-pair', pair.text);
+        span.style.background = pair.color;
+        span.style.color = BADGE_INK;
+        el.append(span);
     });
-    return p;
 }
 
 /**
- * A badge with its label, and the event's name beside it. Slow to work out, so
- * the block says so and fills in later; nothing waits for it.
+ * Show the badge of a name and key in a .code-badge element. Slow to work out,
+ * so the element says so and fills in later; nothing waits for it.
+ * @param {function(Object)} [onReady] - called with the badge once it is known
  */
+function drawBadge(el, facts, onReady = () => {}) {
+    const id = badgeId(facts);
+    if (el.badgeOf === id) return;
+    el.badgeOf = id;
+    const show = (badge) => {
+        onReady(badge);
+        if (el.badgeOf === id) showBadge(el, badge);
+    };
+    const ready = readyBadges.get(id);
+    if (ready) { show(ready); return; }
+    el.textContent = 'Working out the badge...';
+    getBadge(facts.name, facts.key).then((badge) => {
+        readyBadges.set(id, badge);
+        show(badge);
+    }, () => {
+        if (el.badgeOf !== id) return;
+        el.badgeOf = null; // so the next drawing tries again
+        el.textContent = 'This phone could not work out the badge.';
+    });
+}
+
+/** A badge with its label, and the event's name beside it. */
 function badgeBlock(label, opened) {
     const box = make('div', 'code-badge-block');
     box.append(make('p', 'code-small', label));
-    const ready = readyBadge(opened);
-    const slot = ready ? badgeWords(ready) : make('p', 'code-badge', 'Working out the badge...');
-    box.append(slot);
+    const badge = make('p', 'code-badge');
+    drawBadge(badge, opened, ({ numbers }) => joined.setBadge(opened, numbers));
+    box.append(badge);
     const name = make('p', 'code-small', 'This code calls its event: ');
     name.append(make('strong', 'code-name', opened.name));
     box.append(name);
-    if (!ready) {
-        getBadge(opened.name, opened.key).then((badge) => {
-            readyBadges.set(badgeId(opened), badge);
-            joined.setBadge(opened, badge.numbers);
-            slot.replaceWith(badgeWords(badge));
-        }, () => { slot.textContent = 'This phone could not work out the badge.'; });
-    }
     return box;
 }
 
@@ -168,15 +184,18 @@ function badgeBlock(label, opened) {
 function joinedBadgeBlock(facts) {
     const box = make('div', 'code-badge-block');
     box.append(make('p', 'code-small', facts.joinedCount > 1 ? 'The event you joined last:' : 'The event you joined:'));
-    box.append(facts.joined.badge ? badgeWords(badgeFromNumbers(facts.joined.badge))
-        : make('p', '', 'This phone did not keep its badge.'));
+    const badge = make('p', facts.joined.badge ? 'code-badge' : '', 'This phone did not keep its badge.');
+    if (facts.joined.badge) showBadge(badge, badgeFromNumbers(facts.joined.badge));
+    box.append(badge);
     return box;
 }
 
 /** "Signed Thu, Dec 24, 3:10 PM, version 2": the organizer's clock, not ours. */
 function signedText(signedAt, revision) {
-    return 'signed ' + new Date(signedAt).toLocaleString('en-US',
-        { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) + ', version ' + revision;
+    const at = new Date(signedAt);
+    const year = at.getFullYear() === new Date().getFullYear() ? undefined : 'numeric'; // said when it is another one
+    return 'signed ' + at.toLocaleString('en-US',
+        { weekday: 'short', month: 'short', day: 'numeric', year, hour: 'numeric', minute: '2-digit' }) + ', version ' + revision;
 }
 
 /** codeStatus for anything adoptCode or the picker holds, or null when there

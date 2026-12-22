@@ -568,6 +568,12 @@ function validateDraft(draft) {
         out.defaultMode = 'cue';
     }
 
+    // 'old' is a draft from before signing: unsigned until the author changes it
+    if (out.signing != null && !['on', 'off', 'old'].includes(out.signing)) {
+        warnings.push('Ignored an unknown signing setting.');
+        out.signing = 'old';
+    }
+
     if (out.leadIn != null && typeof out.leadIn !== 'string') {
         warnings.push('Ignored a warning phrase that is not text.');
         out.leadIn = '';

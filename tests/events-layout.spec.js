@@ -1,5 +1,6 @@
 const { test, expect } = require('@playwright/test');
 const h = require('./events-helpers');
+const { settled } = require('./fixtures/settled');
 
 // ═════════════════════════════════════════════════════════════════════
 // The organizer's screens on a small phone at the largest text size, by
@@ -7,7 +8,8 @@ const h = require('./events-helpers');
 // ═════════════════════════════════════════════════════════════════════
 
 /** Text that runs past the right edge, or a box that scrolls sideways. */
-function sideways(page, selector) {
+async function sideways(page, selector) {
+    await settled(page);
     return page.evaluate((selector) => {
         const root = document.querySelector(selector);
         const width = document.documentElement.getBoundingClientRect().right;
@@ -15,7 +17,8 @@ function sideways(page, selector) {
         for (const el of [root, ...root.querySelectorAll('*')]) {
             const box = el.getBoundingClientRect();
             if (!box.width || !box.height) continue;
-            const name = el.tagName + '.' + el.className + '#' + el.id;
+            const moving = [...document.querySelectorAll('*')].filter(e => e.contains(el)).flatMap(e => e.getAnimations().map(a => ' (moving: ' + a.animationName + ')')).join('');
+            const name = el.tagName + '.' + el.className + '#' + el.id + moving;
             if (box.right > width + 1 || box.left < -1) out.push(name + ' reaches ' + Math.round(box.right));
             if (/auto|scroll/.test(getComputedStyle(el).overflowX) && el.scrollWidth > el.clientWidth + 1) out.push(name + ' scrolls');
         }
@@ -41,11 +44,11 @@ test.describe('320 px wide, largest text', () => {
         await h.finishScript(page, { title: 'Blue role' });
         expect(await sideways(page, '#screen-editor-review .content'), 'review before').toEqual([]);
         await h.copyCode(page);
-        await expect(page.locator('#review-event .ev-pair')).toHaveCount(2, { timeout: 20000 });
+        await expect(page.locator('#review-event .code-badge-pair')).toHaveCount(2, { timeout: 20000 });
         expect(await sideways(page, '#screen-editor-review .content'), 'review after').toEqual([]);
 
         await page.click('#btn-show-qr');
-        await expect(page.locator('#share-event .ev-pair')).toHaveCount(2, { timeout: 20000 });
+        await expect(page.locator('#share-event .code-badge-pair')).toHaveCount(2, { timeout: 20000 });
         expect(await sideways(page, '#share-choices'), 'share choices').toEqual([]);
         expect(await sideways(page, '#share-event'), 'share card').toEqual([]);
         await page.click('#btn-qr-display-close');
@@ -107,7 +110,9 @@ test('everything has a name and can be reached by keyboard', async ({ page }) =>
     // From the share overlay the panel comes back to it, still trapped
     await page.click('#btn-show-qr');
     await page.locator('#share-event').getByRole('button', { name: 'Event key' }).click();
+    await expect(panel).toBeVisible(); // before that, Escape is for the share overlay
     await page.keyboard.press('Escape');
+    await expect(panel).toBeHidden();
     await expect(page.locator('#qr-display-overlay')).toBeVisible();
     await page.locator('#btn-qr-display-close').focus();
     await page.keyboard.press('Shift+Tab');
@@ -115,4 +120,62 @@ test('everything has a name and can be reached by keyboard', async ({ page }) =>
     await page.keyboard.press('Escape');
     await expect(page.locator('#qr-display-overlay')).toBeHidden();
     await expect(page.locator('#btn-show-qr')).toBeFocused();
+});
+
+for (const [size, width, step] of [['normal text on a common phone', 390, 'm'], ['the largest text on a small phone', 320, 'xxl']]) {
+    test(`a badge word pair stays on one line: ${size}`, async ({ page }) => {
+        await page.setViewportSize({ width, height: 844 });
+        await page.addInitScript((step) => { try { localStorage.setItem('conductor-fontscale', step); } catch (e) {} }, step);
+        await h.catchShares(page);
+        await h.goHome(page);
+        await h.newScript(page, { title: 'Red role' });
+        await h.copyCode(page);
+        const badge = page.locator('#review-event .ev-badge');
+        await expect(badge.locator('.code-badge-pair')).toHaveCount(2, { timeout: 20000 });
+        await settled(page);
+        const drawn = await badge.evaluate((el) => {
+            const out = [];
+            // Pairs of every length, the longest words included
+            for (const pairs of [['Diving Rooftop', 'Rational Toaster'], ['Red Fox', 'Shy Owl'], ['Bountiful Billboard', 'Boundless Sandcastle']]) {
+                showBadge(el, { pairs: pairs.map(text => ({ text, color: '#ffffff' })) });
+                for (const pair of el.querySelectorAll('.code-badge-pair')) {
+                    const { height, width } = pair.getBoundingClientRect();
+                    pair.style.whiteSpace = 'nowrap';
+                    pair.style.flexShrink = '0';
+                    const whole = pair.getBoundingClientRect();
+                    const room = el.getBoundingClientRect().width;
+                    pair.style.whiteSpace = pair.style.flexShrink = '';
+                    out.push({ text: pair.textContent, oneLine: height <= whole.height + 1, fits: whole.width <= room + 1, inside: width <= room + 1 });
+                }
+            }
+            return out;
+        });
+        for (const pair of drawn) {
+            expect(pair.inside, pair.text).toBe(true);
+            if (pair.fits) expect(pair.oneLine, pair.text).toBe(true); // only one too wide for the screen may break
+        }
+        if (width === 390) expect(drawn.every(p => p.fits)).toBe(true);
+    });
+}
+
+test('the badge looks and reads the same to the organizer and to whoever opens the code', async ({ page }) => {
+    await h.catchShares(page);
+    await h.goHome(page);
+    await h.newScript(page, { title: 'Red role' });
+    const code = await h.copyCode(page);
+    const drawn = async (selector) => {
+        const badge = page.locator(selector);
+        await expect(badge.locator('.code-badge-pair')).toHaveCount(2, { timeout: 20000 });
+        return badge.evaluate(el => ({
+            html: el.innerHTML,
+            pairs: [...el.querySelectorAll('.code-badge-pair')].map(p => {
+                const { fontSize, padding, borderRadius, color, backgroundColor } = getComputedStyle(p);
+                return [p.textContent, fontSize, padding, borderRadius, color, backgroundColor];
+            }),
+        }));
+    };
+    const made = await drawn('#review-event .ev-badge');
+    await page.evaluate((c) => { location.hash = c; }, code);
+    await h.onScreen(page, 'screen-preview');
+    expect(await drawn('#code-status .code-badge')).toEqual(made);
 });

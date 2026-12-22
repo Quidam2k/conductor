@@ -318,6 +318,7 @@ async function setUpReceiver(page, zipBytes, { blockSize = 500 } = {}) {
             }
             start() { return Promise.resolve(); }
             stop() {}
+            setInversionMode() {}
             destroy() {}
         };
         state.qrScanner = new window.QrScanner(null, null, { maxScansPerSecond: 5 });
@@ -488,6 +489,7 @@ test('beam receiver: a completed event transfer lands on Preview', async ({ page
             constructor() {}
             start() { return Promise.resolve(); }
             stop() {}
+            setInversionMode() {}
             destroy() {}
         };
         state.qrScanner = new window.QrScanner();

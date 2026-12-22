@@ -85,6 +85,28 @@ test('Share unsigned sends no signature, makes no key and is remembered', async 
     expect(await h.keysHere(page)).toHaveLength(0);
 });
 
+test('the card says that own recordings carry the same id in every event', async ({ page }) => {
+    const line = card(page).locator('.ev-recordings');
+    await h.newScript(page, { title: 'Typed only' });
+    await expect(card(page)).toBeVisible();
+    await expect(line).toBeHidden();
+    await page.click('#btn-add-script');
+    await h.onScreen(page, 'screen-editor-info');
+    await h.finishScript(page, { title: 'With a take' });
+    await page.evaluate(() => {
+        Object.assign(state.editor.actions[0], { pack: packManager.getSyntheticPackId(), cue: 'wave' });
+        finalizeEditorEvent();
+        return drawEventParts();
+    });
+    await expect(line).toHaveText('Your recordings carry an id that is the same in all your events.');
+    await h.unsignedBox(page).check(); // it holds for unsigned scripts too
+    await expect(line).toBeVisible();
+    await page.locator('#review-choices').getByLabel('Only Typed only').check();
+    await expect(line).toBeHidden();
+    await page.locator('#review-choices').getByLabel('The whole event: 2 scripts').check();
+    await expect(line).toBeVisible();
+});
+
 test('Share unsigned after a signed share offers to delete the key right there', async ({ page }) => {
     await h.newScript(page, { title: 'Second thoughts' });
     await h.copyCode(page);
@@ -175,12 +197,36 @@ test('the overlay signs too, shows the badge, and can switch to unsigned', async
     await expect(page.locator('#qr-display-overlay')).toBeVisible();
     const shared = page.locator('#share-event');
     await expect(shared.locator('.ev-line')).toContainText('This phone keeps a key that shows it made this event.');
-    await expect(shared.locator('.ev-pair')).toHaveCount(2, { timeout: 20000 });
+    await expect(shared.locator('.code-badge-pair')).toHaveCount(2, { timeout: 20000 });
     expect((await h.openShared(page, await page.evaluate(() => getShareEncoded()))).state).toBe('signed');
 
     await shared.getByLabel('Share unsigned').check();
     await expect(shared.locator('.ev-line')).toContainText('Goes out unsigned');
     expect((await h.openShared(page, await page.evaluate(() => getShareEncoded()))).state).toBe('unsigned');
+});
+
+test('one press on a share button opens the overlay once', async ({ page }) => {
+    await page.addInitScript(() => {
+        window.__listeners = {};
+        const real = EventTarget.prototype.addEventListener;
+        EventTarget.prototype.addEventListener = function (type, ...rest) {
+            if (type === 'click' && this.id) window.__listeners[this.id] = (window.__listeners[this.id] || 0) + 1;
+            return real.call(this, type, ...rest);
+        };
+    });
+    await h.goHome(page);
+    const ids = ['btn-show-qr', 'btn-share-qr-preview', 'btn-share-qr-practice', 'btn-share-qr-live'];
+    expect(await page.evaluate((ids) => ids.map(id => window.__listeners[id]), ids)).toEqual([1, 1, 1, 1]);
+
+    await h.newScript(page, { title: 'Once' });
+    await page.evaluate(() => {
+        window.__opened = 0;
+        const real = showQRDisplay;
+        window.showQRDisplay = () => { window.__opened++; return real(); };
+    });
+    await page.click('#btn-show-qr');
+    await expect(page.locator('#qr-display-overlay')).toBeVisible();
+    expect(await page.evaluate(() => window.__opened)).toBe(1);
 });
 
 test('going back from the past-start question leaves the overlay closed', async ({ page }) => {
@@ -211,4 +257,58 @@ test('a script too long for a still code becomes a moving one', async ({ page })
     const stopped = await frame();
     await page.waitForTimeout(500);
     expect(await frame()).toBe(stopped);
+});
+
+// ─── Two tabs ───────────────────────────────────────────────────────────────
+
+/** A second tab on the same phone, showing the same draft on its review step. */
+async function secondTab(context, title) {
+    const tab = await context.newPage();
+    await h.catchShares(tab);
+    await h.goHome(tab);
+    await h.openDraft(tab, title);
+    await h.nextToReview(tab);
+    return tab;
+}
+
+const saveEditor = (page) => page.evaluate(async () => { await saveDraftFromEditor(); });
+
+test('a tab opened before the script was signed does not save the signature away', async ({ page, context }) => {
+    await h.newScript(page, { title: 'Two tabs' });
+    // The second tab saves on its way to the review step, so the first opens it after that
+    const other = await secondTab(context, 'Two tabs');
+    await h.goHome(page);
+    await h.openDraft(page, 'Two tabs');
+    const first = await h.openShared(other, await h.copyCode(other));
+
+    await page.fill('#ed-description', 'Typed in the older tab');
+    await page.click('#btn-ed-next1');
+    await saveEditor(page);
+    const [draft] = await h.draftsHere(page);
+    expect(draft).toMatchObject({ description: 'Typed in the older tab', eventKey: first.key, scriptId: first.scriptId, revision: 1 });
+
+    await page.click('#btn-ed-next2');
+    await h.onScreen(page, 'screen-editor-review');
+    expect(await h.openShared(page, await h.copyCode(page)))
+        .toMatchObject({ state: 'signed', key: first.key, scriptId: first.scriptId, revision: 2 });
+    expect(await h.keysHere(page)).toHaveLength(1);
+});
+
+test('two tabs that share the same script at the same moment make one badge', async ({ page, context }) => {
+    await h.newScript(page, { title: 'Two tabs' });
+    const other = await secondTab(context, 'Two tabs');
+    const codes = await Promise.all([h.copyCode(page), h.copyCode(other)]);
+    const [a, b] = [await h.openShared(page, codes[0]), await h.openShared(page, codes[1])];
+    expect([a.state, b.state]).toEqual(['signed', 'signed']);
+    expect(a.key).toBe(b.key);
+    expect(await h.keysHere(page)).toHaveLength(1);
+});
+
+test('"Share unsigned" chosen in another tab stands', async ({ page, context }) => {
+    await h.newScript(page, { title: 'Two tabs' });
+    const other = await secondTab(context, 'Two tabs');
+    await h.unsignedBox(other).check();
+    await expect.poll(async () => (await h.draftsHere(page))[0].signing).toBe('off');
+    expect((await h.openShared(page, await h.copyCode(page))).state).toBe('unsigned');
+    expect(await h.keysHere(page)).toHaveLength(0);
 });

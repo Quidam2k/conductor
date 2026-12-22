@@ -6,7 +6,8 @@ const { eventWithSteps, addStep, saveForm, row, openRow, recordInRow, offerTake,
 
 const drafts = (page) => page.evaluate(async () => {
     if (state.editor.saving) await state.editor.saving.catch(() => {});
-    return (await draftManager.listDrafts()).map(d => [d.title, d.actions.map(a => a.action)]).sort();
+    return (await draftManager.listDrafts()).map(d => [d.title, d.actions.map(a => a.action)])
+        .sort(([a], [b]) => a < b ? -1 : 1); // by title: "March" before "March (copy)"
 });
 
 /** Open the newest draft on the timeline step. */

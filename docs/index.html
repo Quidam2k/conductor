@@ -154,6 +154,8 @@
             outline: 2px solid var(--accent-blue);
             outline-offset: 2px;
         }
+        /* Focused by the app for screen readers, not by the person */
+        :is(h1, h2, h3)[tabindex="-1"]:focus-visible { outline: none; }
 
         .btn-primary {
             background: var(--accent-blue);
@@ -416,7 +418,7 @@
         .code-calls-itself { font-size: 14px; color: var(--text-dim); }
         #preview-title, #preview-desc { overflow-wrap: anywhere; unicode-bidi: isolate; }
 
-        .words-heading { font-size: 17px; margin: 4px 0; }
+        .words-heading { font-size: 17px; margin: 4px 0; overflow-wrap: anywhere; }
         .words-summary { color: var(--text-secondary); font-size: 16px; line-height: 1.4; }
         #preview-actions li { align-items: flex-start; }
         #preview-actions .action-dot { margin-top: 6px; }
@@ -1024,8 +1026,6 @@
         .ev-choice-list input { width:20px; height:20px; flex:none; }
         .ev-choice-list span, .ev-card p, .ev-card h3 { min-width:0; overflow-wrap:anywhere; }
         .ev-name { font-size:18px; font-weight:600; }
-        .ev-badge { font-size:18px; line-height:1.9; }
-        .ev-pair { padding:4px 10px; border-radius:var(--radius-sm); font-weight:700; -webkit-box-decoration-break:clone; box-decoration-break:clone; }
         .ev-announce { color:var(--accent-gold); }
         .ev-signed { display:flex; flex-direction:column; gap:4px; }
         .ev-buttons { display:flex; flex-wrap:wrap; gap:8px; }
@@ -1081,7 +1081,7 @@
         .app-confirm-msg { font-size:17px; line-height:1.45; margin-bottom:18px; white-space:pre-line; }
         .app-confirm-actions { display:flex; gap:10px; }
         .app-confirm-actions button { flex:1; }
-        .preflight-actions { display:flex; gap:10px; padding:12px 16px; border-top:1px solid var(--border-subtle); }
+        .preflight-actions { display:flex; flex-wrap:wrap; gap:10px; padding:12px 16px; border-top:1px solid var(--border-subtle); }
         .preflight-actions button { flex:1; }
         .preflight-footer { font-size:12px; color:var(--text-dim); text-align:center; padding:0 16px 12px; }
         .practice-preflight-line { font-size:13px; color:var(--text-dim); padding:2px 16px 0; text-align:center; }
@@ -1589,7 +1589,8 @@
         <div class="btn-row">
             <button id="btn-audio-toggle-live" class="icon-btn" title="Toggle audio" aria-label="Toggle audio" aria-pressed="false">&#x1f50a;</button>
             <span id="beep-dot-live" class="beep-dot" title="Flashes when a beep fires" aria-hidden="true"></span>
-            <button id="btn-live-stop" class="btn-outline btn-small" style="flex:3">Stop</button>
+            <button id="btn-share-qr-live" class="icon-btn" title="Share QR Code" aria-label="Share via QR code">&#x1f4e4;</button>
+            <button id="btn-live-stop" class="btn-outline btn-small" style="flex:3; padding-inline:4px">Stop</button>
         </div>
         <div class="fs-control fs-control-inline" role="group" aria-label="Text size">
             <span class="fs-control-label">Text size</span>
@@ -1785,17 +1786,20 @@
             </fieldset>
             <div id="review-event" class="ev-card" role="group" aria-label="Signature" style="display:none;">
                 <p class="ev-line" role="status"></p>
+                <p class="ev-recordings">Your recordings carry an id that is the same in all your events.</p>
                 <div class="ev-signed">
                     <p class="ev-name"></p>
-                    <p class="ev-badge" role="status" aria-label="Badge"></p>
+                    <p class="ev-badge code-badge" role="status" aria-label="Badge"></p>
                     <p class="ev-announce">Announce these four words where people already trust you.</p>
                 </div>
                 <div class="ev-name-field">
                     <label class="field-label" for="review-event-name">Event name</label>
                     <input id="review-event-name" class="field-input ev-name-input" type="text" maxlength="80">
                     <div class="ev-name-error error-msg" role="alert"></div>
+                    <p class="ev-name-note" role="status">The password does not hide this name: it travels unlocked with the event&rsquo;s other scripts if you share them without one.</p>
                 </div>
                 <label class="pwd-toggle ev-unsigned-row"><input type="checkbox" class="ev-unsigned"> Share unsigned</label>
+                <p class="ev-backup-note">Your browser may delete this key. Save a backup to keep the badge.</p>
                 <div class="ev-buttons">
                     <button type="button" class="btn-outline btn-small ev-backup">Save a locked backup</button>
                     <button type="button" class="btn-outline btn-small ev-key">Event key</button>
@@ -1866,17 +1870,20 @@
         <div class="share-event-parts">
             <div id="share-event" class="ev-card" role="group" aria-label="Signature" style="display:none;">
                 <p class="ev-line" role="status"></p>
+                <p class="ev-recordings">Your recordings carry an id that is the same in all your events.</p>
                 <div class="ev-signed">
                     <p class="ev-name"></p>
-                    <p class="ev-badge" role="status" aria-label="Badge"></p>
+                    <p class="ev-badge code-badge" role="status" aria-label="Badge"></p>
                     <p class="ev-announce">Announce these four words where people already trust you.</p>
                 </div>
                 <div class="ev-name-field">
                     <label class="field-label" for="share-event-name">Event name</label>
                     <input id="share-event-name" class="field-input ev-name-input" type="text" maxlength="80">
                     <div class="ev-name-error error-msg" role="alert"></div>
+                    <p class="ev-name-note" role="status">The password does not hide this name: it travels unlocked with the event&rsquo;s other scripts if you share them without one.</p>
                 </div>
                 <label class="pwd-toggle ev-unsigned-row"><input type="checkbox" class="ev-unsigned"> Share unsigned</label>
+                <p class="ev-backup-note">Your browser may delete this key. Save a backup to keep the badge.</p>
                 <div class="ev-buttons">
                     <button type="button" class="btn-outline btn-small ev-backup">Save a locked backup</button>
                     <button type="button" class="btn-outline btn-small ev-key">Event key</button>
@@ -1928,10 +1935,11 @@
     <div id="event-key-body" class="ek-body">
         <section id="ek-current" class="ev-card" aria-labelledby="ek-name">
             <h3 id="ek-name" class="ev-name" tabindex="-1"></h3>
-            <p id="ek-badge" class="ev-badge" role="status" aria-label="Badge"></p>
+            <p id="ek-badge" class="ev-badge code-badge" role="status" aria-label="Badge"></p>
             <p>Announce these four words where people already trust you.</p>
             <p id="ek-expiry"></p>
             <label class="pwd-toggle"><input type="checkbox" id="ek-keep"> Keep this key longer</label>
+            <p>Your browser may delete this key. Save a backup to keep the badge.</p>
             <p>A locked backup lets you, or somebody organizing with you, sign from another phone. Anyone with the file and its passphrase can sign as this event.</p>
             <p id="ek-backed-up"></p>
             <div class="ev-buttons">

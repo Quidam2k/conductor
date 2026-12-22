@@ -60,6 +60,22 @@ for (const viewport of SIZES) {
                 await stop.scrollIntoViewIfNeeded();
                 await expect(stop).toBeInViewport({ ratio: 0.9 });
                 await stop.click({ trial: true });
+                if (screen !== 'live') return;
+                // The whole row fits: nothing to scroll sideways, nothing cut off
+                const share = page.locator('#btn-share-qr-live');
+                await expect(share).toBeInViewport({ ratio: 0.9 });
+                const row = await page.locator('#screen-live .controls').evaluate(el => ({
+                    over: el.scrollWidth - el.clientWidth,
+                    share: $('btn-share-qr-live').getBoundingClientRect().width,
+                    past: $('btn-live-stop').getBoundingClientRect().right - el.querySelector('.btn-row').getBoundingClientRect().right,
+                }));
+                expect(row.over).toBeLessThanOrEqual(0);
+                expect(row.past).toBeLessThanOrEqual(1);
+                expect(row.share).toBeGreaterThanOrEqual(44);
+                await share.click();
+                await expect(page.locator('#qr-display-overlay')).toBeVisible();
+                await page.click('#btn-qr-display-close');
+                await expect(share).toBeFocused();
             });
         }
     }

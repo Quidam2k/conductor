@@ -206,16 +206,78 @@ test('a locked backup carries on signing on another phone', async ({ page, brows
     await phone.context().close();
 });
 
-test('a backup file picked elsewhere opens the panel, waiting for its passphrase', async ({ page }) => {
-    await h.newScript(page, { title: 'Straight in' });
+test('"Last backup" counts only a file that was saved or handed over', async ({ page }) => {
+    await h.newScript(page, { title: 'Backed up' });
     await h.copyCode(page);
+    await expect(page.locator('#review-event .ev-backup-note')).toHaveText('Your browser may delete this key. Save a backup to keep the badge.');
+    const last = page.locator('#ek-backed-up');
+    const make = async () => {
+        await page.locator('#review-event .ev-backup').click();
+        await expect(page.locator('#ek-passphrase')).toHaveText(/^\w{4}-/, { timeout: 20000 });
+    };
+    await make(); // and close without saving
+    await page.click('#btn-ek-done');
+    await page.locator('#review-event .ev-key').click();
+    await expect(last).toHaveText('No backup yet.');
+    await page.click('#btn-ek-done');
+
+    await page.evaluate(() => {
+        window.__share = navigator.share;
+        Object.defineProperty(navigator, 'share', { value: async () => { throw new DOMException('closed', 'AbortError'); }, configurable: true });
+    });
+    await make();
+    await page.click('#btn-ek-save-file'); // the share sheet is closed again
+    await expect(last).toHaveText('No backup yet.');
+    await page.evaluate(() => Object.defineProperty(navigator, 'share', { value: window.__share, configurable: true }));
+    await page.click('#btn-ek-save-file');
+    await expect(last).toHaveText(/^Last backup: /);
+});
+
+test('after opening the other organizer\'s code, the next copy is newer than theirs', async ({ page, browser }) => {
+    test.setTimeout(60000);
+    await h.newScript(page, { title: 'Shared work' });
+    const first = await h.openShared(page, await h.copyCode(page));
     const backup = await saveBackup(page);
-    await page.evaluate(async () => eventKeys.remove((await eventKeys.list())[0].key));
-    await page.evaluate((text) => openKeyPanelWithFile(text), backup.text);
-    await expect(page.locator('#ek-load-passphrase')).toBeFocused();
-    await page.keyboard.type(backup.passphrase);
-    await page.click('#btn-ek-load');
-    await expect(page.locator('#ek-status')).toContainText('Loaded the key for “Straight in”.', { timeout: 20000 });
+    await h.goHome(page);
+    const draft = await exportDraft(page, 'Shared work');
+
+    const phone = await anotherPhone(browser);
+    await phone.evaluate(({ text, passphrase }) => eventKeys.importLocked(text, passphrase), backup);
+    await importDraft(phone, draft);
+    await phone.fill('#ed-description', 'Theirs');
+    await h.nextToReview(phone);
+    const code = await h.copyCode(phone);
+    const theirs = await h.openShared(phone, code);
+    expect(theirs).toMatchObject({ key: first.key, scriptId: first.scriptId });
+    await phone.context().close();
+
+    await page.evaluate((c) => { location.hash = c; }, code);
+    await h.onScreen(page, 'screen-preview');
+    await h.goHome(page);
+    await h.openDraft(page, 'Shared work');
+    await page.fill('#ed-description', 'Mine, later');
+    await h.nextToReview(page);
+    expect((await h.openShared(page, await h.copyCode(page))).revision).toBe(theirs.revision + 1);
+});
+
+test('Import Event File takes a locked backup too, on a phone that has nothing yet', async ({ page, browser }) => {
+    await h.newScript(page, { title: 'Straight in' });
+    const first = await h.openShared(page, await h.copyCode(page));
+    const backup = await saveBackup(page);
+
+    const phone = await anotherPhone(browser);
+    await phone.setInputFiles('#event-file-input',
+        { name: backup.name, mimeType: 'text/plain', buffer: Buffer.from('\n' + backup.text + '\n') });
+    await expect(phone.locator('#event-key-overlay')).toBeVisible();
+    await expect(phone.locator('#ek-load-passphrase')).toBeFocused();
+    await expect(phone.locator('#input-error')).toBeEmpty();
+    await phone.keyboard.type(backup.passphrase);
+    await phone.click('#btn-ek-load');
+    await expect(phone.locator('#ek-status')).toContainText('Loaded the key for “Straight in”.', { timeout: 20000 });
+    expect((await h.keysHere(phone)).map(k => k.key)).toEqual([first.key]);
+    await phone.click('#btn-ek-done');
+    await expect(phone.getByRole('region', { name: 'Event: Straight in' })).toBeVisible();
+    await phone.context().close();
 });
 
 // ─── A key that is lost, kept or left behind ────────────────────────────────
@@ -258,6 +320,50 @@ test('a lost key is said before a new badge is made', async ({ page }) => {
     expect(second.scriptId).not.toBe(first.scriptId); // nothing ties it to the old event
 });
 
+test('going back after "Make a new badge" keeps the old badge within reach', async ({ page }) => {
+    await h.newScript(page, { title: 'Long ago', minutes: -120 });
+    await page.click('#btn-copy-code');
+    await page.click('#app-confirm-yes');
+    await expect.poll(() => page.evaluate(() => window.__clips.length)).toBe(1);
+    const first = await h.openShared(page, await page.evaluate(() => window.__clips[0]));
+    const backup = await saveBackup(page);
+    await page.evaluate((key) => { pastStartsAllowed.clear(); return eventKeys.remove(key); }, first.key);
+
+    await page.click('#btn-copy-code');
+    await expect(page.locator('#app-confirm-msg')).toContainText('This phone no longer holds the key');
+    await page.click('#app-confirm-yes');
+    await expect(page.locator('#app-confirm-msg')).toContainText('which has already passed');
+    await page.click('#app-confirm-no');
+    await expect(page.locator('#app-confirm')).toBeHidden();
+    expect(await h.keysHere(page)).toHaveLength(0);
+    expect((await h.draftsHere(page))[0]).toMatchObject({ eventKey: first.key, scriptId: first.scriptId });
+
+    await page.locator('#review-event .ev-key').click();
+    await loadBackup(page, backup);
+    await expect(page.locator('#ek-status')).toContainText('Loaded the key', { timeout: 20000 });
+    await page.click('#btn-ek-done');
+    await page.click('#btn-copy-code');
+    await page.click('#app-confirm-yes'); // the start time only
+    await expect.poll(() => page.evaluate(() => window.__clips.length)).toBe(2);
+    expect(await h.openShared(page, await page.evaluate(() => window.__clips[1]))).toMatchObject({ key: first.key, scriptId: first.scriptId });
+});
+
+test('a key the script cannot be tied to is not used, and nothing goes out', async ({ page }) => {
+    await h.newScript(page, { title: 'Full phone' });
+    await page.evaluate(() => {
+        window.__update = draftManager.updateDrafts;
+        draftManager.updateDrafts = async () => { throw new DOMException('full', 'QuotaExceededError'); };
+    });
+    await page.click('#btn-copy-code');
+    await expect(page.locator('#share-feedback')).toContainText('nothing was sent');
+    expect(await page.evaluate(() => window.__clips.length)).toBe(0);
+    expect(await h.keysHere(page)).toHaveLength(0);
+
+    await page.evaluate(() => { draftManager.updateDrafts = window.__update; });
+    expect((await h.openShared(page, await h.copyCode(page))).state).toBe('signed');
+    expect(await h.keysHere(page)).toHaveLength(1);
+});
+
 test('a key can be kept longer, and deleted', async ({ page }) => {
     await h.newScript(page, { title: 'Yearly' });
     await h.copyCode(page);
@@ -268,6 +374,7 @@ test('a key can be kept longer, and deleted', async ({ page }) => {
     expect((await h.keysHere(page))[0]).toMatchObject({ keep: true, expiresAt: null });
 
     await page.click('#btn-ek-delete');
+    await expect(page.locator('#app-confirm-msg')).toContainText('The event’s drafts stay on this phone');
     await page.click('#app-confirm-no');
     expect(await h.keysHere(page)).toHaveLength(1);
     await page.click('#btn-ek-delete');
@@ -297,6 +404,38 @@ test('an imported draft without its key starts a new event, and says so', async 
     expect(again.state).toBe('signed');
     expect(again.key).not.toBe(first.key);
     await phone.context().close();
+});
+
+test('an expired key goes when the page is looked at again, not only at the next start', async ({ page }) => {
+    await h.newScript(page, { title: 'Left open' });
+    await h.copyCode(page);
+    // The records as stored: list() leaves expired ones out by itself
+    const stored = () => page.evaluate(async () => {
+        const db = await openKeyDB();
+        const rows = await new Promise(r => { const q = db.transaction('keys').objectStore('keys').getAll(); q.onsuccess = () => r(q.result); });
+        db.close();
+        return rows.length;
+    });
+    const look = () => page.evaluate(() => { document.dispatchEvent(new Event('visibilitychange')); });
+    await look();
+    await page.waitForTimeout(200);
+    expect(await stored()).toBe(1);
+    await page.evaluate(() => { const real = Date.now; Date.now = () => real() + 9 * 86400000; });
+    expect(await stored()).toBe(1);
+    await look();
+    await expect.poll(stored).toBe(0);
+});
+
+test('a draft with an unknown signing setting counts as one from before signing', async ({ page }) => {
+    await importDraft(page, JSON.stringify({
+        title: 'Odd one', startDateTime: h.localTime(60), timezone: 'UTC', signing: 'yes', actions: [{ offsetSeconds: 0, action: 'Go' }],
+    }));
+    await h.onScreen(page, 'screen-editor-info');
+    await h.nextToReview(page);
+    await expect(page.locator('#review-event .ev-line')).toHaveText('Not signed. This script was made before Conductor signed scripts.');
+    await expect(h.unsignedBox(page)).toBeChecked();
+    await h.unsignedBox(page).uncheck();
+    await expect(page.locator('#review-event .ev-line')).toContainText('Sharing signs this script.');
 });
 
 test('a draft imported beside its original becomes a separate script', async ({ page }) => {

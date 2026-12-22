@@ -107,9 +107,9 @@ Whoever opens the whole event picks their script from a list. The home screen gr
 
 **Your scripts are signed.** The first time you share, Conductor makes a key for the event and shows a badge of four words. Announce those four words where people already trust you, so they can check a code against them. The phone then keeps a key that shows it made the event. If you do not want that, tick **Share unsigned** before you share.
 
-To sign from a second phone, or with somebody organizing with you, tap **Save a locked backup**. Write down the passphrase, which is shown once. On the other phone, open **Event keys and backups** (under **My Drafts**) or **Event key** (on **Review & Share**), and load the file. Anyone with the file and the passphrase can sign as your event.
+To sign from a second phone, or with somebody organizing with you, tap **Save a locked backup**. Write down the passphrase, which is shown once. On the other phone, tap **Import Event File** on the home screen, pick the file and type the passphrase. Anyone with the file and the passphrase can sign as your event. If two of you change the same script, open the other organizer's latest code in Conductor before you edit, so that your version counts as the newer one.
 
-A signature covers the script, not the recordings in a voice pack.
+A signature covers the script, not the recordings in a voice pack. Your recordings carry an id that is the same in all your events, signed or not, so anyone who has two events that use them can see that they belong together.
 
 ### Lost your event key?
 
@@ -142,7 +142,7 @@ Below that, **What this phone will say** lists the exact words of every step, so
 
 **What a badge can't tell you.** It shows that two codes were made with the same key. It does not show that the person holding the key means well, and there is no way to cancel a stolen key. It does not cover recordings, which come from a voice pack. A copied website can show any badge it likes, so scan from inside the Conductor you already have.
 
-**What your phone keeps.** For an event you joined: its key, its badge, fingerprints of its name and scripts, and dates. It is removed when you open Conductor more than a day after the event ended, and by **Clear This Phone**. Until then, someone holding your phone and the event's code could tell that you joined it.
+**What your phone keeps.** For an event you joined: its key, its badge, fingerprints of its name and scripts, and dates. So the phone does keep a fingerprint of the event's name: nobody can read the name from it, but someone who guesses the name can check the guess. It is removed when you open Conductor more than a day after the event ended, and by **Clear This Phone**. Until then, someone holding your phone and the event's code could tell that you joined it.
 
 To find out what any other QR code or link is, tap **Check a Code** on the Home screen. It explains the code in words and opens nothing.
 

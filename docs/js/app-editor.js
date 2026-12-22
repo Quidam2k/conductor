@@ -23,6 +23,7 @@ function resetEditorState() {
         expandedIndex: -1,
         draftId: null,
         savedAt: null,          // lastModified of the draft as this tab last knew it
+        savedEvent: null,       // and its event fields (draftEventText)
         repeatUntil: '',        // "YYYY-MM-DDTHH:MM" local, '' = no time bound
         repeatCount: null,      // total cycles incl. first, null = no count bound
         codaGapSeconds: null,
@@ -38,6 +39,7 @@ function resetEditorState() {
         signedStart: null,      // start time of the last signed copy
         signing: 'on',          // 'on' | 'off' | 'old' (made before scripts were signed)
         note: '',               // a line shown on Step 1
+        badName: null,          // { typed, problem }: an event name that cannot be used
         copiedDescription: '',  // came from another script, so not typed here
     };
 }
@@ -85,7 +87,18 @@ function initEditorInfo() {
     $('ed-default-mode').value = ed.defaultMode || 'cue';
     $('ed-lead-in').value = ed.leadIn || '';
     $('ed-lead-in-alone').checked = !!ed.leadInAlone;
-    $('ed-time-window').value = ed.timeWindowSeconds || '';
+    const timeWindow = $('ed-time-window');
+    timeWindow.querySelectorAll('[data-kept]').forEach(o => o.remove());
+    timeWindow.value = ed.timeWindowSeconds || '';
+    if (ed.timeWindowSeconds && !timeWindow.value) {
+        // A length the list does not have: listed too, or "Next" would drop it
+        const kept = document.createElement('option');
+        kept.dataset.kept = '';
+        kept.value = ed.timeWindowSeconds;
+        kept.textContent = ed.timeWindowSeconds + ' seconds';
+        timeWindow.appendChild(kept);
+        timeWindow.value = kept.value;
+    }
 
     // Repeat ("coda") fields — either bound turns the feature on.
     const countMode = !!ed.repeatCount && !ed.repeatUntil;

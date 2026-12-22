@@ -72,6 +72,10 @@ $('event-file-input').addEventListener('change', (e) => {
     const file = e.target.files[0];
     if (file) {
         file.text().then(async text => {
+            if (text.trim().startsWith(KEY_FILE_PREFIX)) { // a locked backup of an event's key
+                await openKeyPanelWithFile(text);
+                return;
+            }
             const draft = parseDraftFile(text);
             if (draft) { // an exported draft goes back to the editor, as a new draft
                 await loadDraft((await draftManager.saveDraft(draft)).id);
@@ -356,27 +360,30 @@ const MAX_QR_BYTES = QR_M_BYTES[QR_M_BYTES.length - 1];
 
 /**
  * Draw the share code with a whole number of device pixels per module; a
- * stretched bitmap has lengths that do not scan.
+ * stretched bitmap has lengths that do not scan. Black on white with a white
+ * margin: not every scanner looks for light codes on dark, or without one.
  * @returns {boolean} false if the text is too long for a QR code
  */
 function drawShareQR(canvas, text) {
     const bytes = new TextEncoder().encode(text).length;
     if (bytes > MAX_QR_BYTES) return false;
-    const modules = 21 + 4 * QR_M_BYTES.findIndex(max => bytes <= max);
+    const quiet = 4; // the margin, in modules on each side
+    const modules = 21 + 4 * QR_M_BYTES.findIndex(max => bytes <= max) + 2 * quiet;
     const dpr = window.devicePixelRatio || 1;
     // The text size setting zooms the page: the padding beside the code grows
     // with it, and so would the code's own CSS size
     const zoom = parseFloat(getComputedStyle(document.documentElement).zoom) || 1;
     const room = window.innerWidth - 32 * zoom;
-    let cell = Math.max(1, Math.floor(Math.min(280, room) * dpr / modules));
+    let cell = Math.max(1, Math.floor(Math.min(300, room) * dpr / modules));
     // One screen pixel per module is too small to film; use two if they fit
     if (cell * modules / dpr < 260 && (cell + 1) * modules / dpr <= room) cell++;
     QrCreator.render({
         text,
-        radius: 0.4,
+        radius: 0,
+        quiet,
         ecLevel: 'M',
-        fill: '#e0e0e0',
-        background: '#1a1a2e',
+        fill: '#000000',
+        background: '#ffffff',
         size: cell * modules,
     }, canvas);
     canvas.style.width = canvas.style.height = (cell * modules / dpr / zoom) + 'px';
@@ -496,6 +503,7 @@ async function startBeam(packId, packName) {
  */
 async function startBeamEvent() {
     if (!state.event) return;
+    const choice = currentChoice();
     closeQRDisplay();
     const overlay = $('qr-beam-overlay');
     stopBeamLoop();
@@ -503,7 +511,7 @@ async function startBeamEvent() {
     beamSender.payloadType = 'event';
     beamSender.noun = 'event';
     beamSender.blockSize = 900;
-    const label = state.event.title || 'event';
+    const label = sharedThing(choice).title || 'event';
     $('qr-beam-title').textContent = 'Beam: ' + label;
     $('qr-beam-error').textContent = '';
     $('qr-beam-status').textContent = 'Preparing ' + label + '…';
@@ -513,11 +521,11 @@ async function startBeamEvent() {
     $('btn-qr-beam-smaller').disabled = false;
     overlay.style.display = 'flex';
     trapFocus(overlay);
-    requestWakeLock();  // the loop is useless with the screen off
+    if (!state.wakeLock) requestWakeLock();  // Practice and Live hold it already
 
     let encoded;
     try {
-        encoded = await getShareEncoded();
+        encoded = await getShareEncoded(choice);
     } catch (e) {
         $('qr-beam-status').textContent = '';
         $('qr-beam-error').textContent = 'Could not prepare this event — ' + (e.message || e);
@@ -587,7 +595,7 @@ function renderBeamFrame() {
 function closeBeamOverlay() {
     stopBeamLoop();
     beamSender.payload = null;
-    releaseWakeLock();  // beam never overlaps practice/live, safe to drop
+    if (state.mode !== 'practice' && state.mode !== 'live') releaseWakeLock(); // those still need it
     $('qr-beam-overlay').style.display = 'none';
     releaseFocus();
 }
@@ -610,9 +618,6 @@ $('btn-qr-beam-smaller').addEventListener('click', () => {
     startBeamLoop();
 });
 
-$('btn-show-qr').addEventListener('click', showQRDisplay);
-$('btn-share-qr-preview').addEventListener('click', showQRDisplay);
-$('btn-share-qr-practice').addEventListener('click', showQRDisplay);
 $('btn-qr-display-close').addEventListener('click', closeQRDisplay);
 $('btn-qr-display-copy-link').addEventListener('click', async () => {
     const encoded = await getShareEncoded();
@@ -626,9 +631,10 @@ $('btn-qr-display-copy-link').addEventListener('click', async () => {
 $('btn-qr-display-web-share').addEventListener('click', async () => {
     if (!state.event) return;
     try {
-        const encoded = await getShareEncoded();
+        const choice = currentChoice();
+        const encoded = await getShareEncoded(choice);
         const url = shareBaseUrl() + '#' + encoded;
-        const meta = shareMeta();
+        const meta = shareMeta(choice);
         await navigator.share({ title: meta.title, text: meta.text, url: url });
     } catch (e) {
         // User cancelled or share failed
@@ -641,6 +647,7 @@ $('btn-qr-display-beam').addEventListener('click', startBeamEvent);
 $('chk-encrypt').addEventListener('change', () => {
     const show = $('chk-encrypt').checked;
     $('pwd-fields').style.display = show ? '' : 'none';
+    drawEventParts(); // what the password does not hide
     if (!show) {
         clearSharePassword();
         $('ed-pwd').value = '';
@@ -930,7 +937,10 @@ async function restoreLoadedEvent() {
 
 // Forget joined events and event keys that are past their time.
 joined.purge();
-eventKeys.purge().catch(() => {}); // no storage: there are no keys either
+const purgeKeys = () => eventKeys.purge().catch(() => {}); // no storage: there are no keys either
+purgeKeys();
+// A page left open for days starts only once
+document.addEventListener('visibilitychange', () => { if (!document.hidden) purgeKeys(); });
 
 // On page load. A code this tab loaded under the current hash is newer than
 // the hash itself (see LOADED_KEY), so it skips the hash load.

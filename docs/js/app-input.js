@@ -235,7 +235,7 @@ function openQRScanner(toCheck = false) {
  * beam mode rebuilds the scanner at a higher rate instead of adjusting it.
  */
 function createAppQrScanner(maxScansPerSecond) {
-    return new QrScanner(
+    const scanner = new QrScanner(
         $('qr-video'),
         result => handleQRResult(result.data),
         {
@@ -245,6 +245,10 @@ function createAppQrScanner(maxScansPerSecond) {
             onDecodeError: () => {},  // Suppress "no QR found" noise
         }
     );
+    // Dark on light first, then light on dark: older copies of this app draw
+    // their share codes that way, and by default the scanner misses them
+    scanner.setInversionMode('both');
+    return scanner;
 }
 
 function closeQRScanner() {

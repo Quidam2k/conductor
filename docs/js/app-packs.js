@@ -277,9 +277,13 @@ function createDraftCard(draft, inEvent) {
 }
 
 async function loadDraft(id) {
-    const saved = await draftManager.getDraft(id);
+    let saved = await draftManager.getDraft(id);
     if (!saved) return;
-    const note = saved.claims ? await settleClaims(saved) : '';
+    let note = '';
+    if (saved.claims) {
+        note = await settleClaims(saved);
+        saved = await draftManager.getDraft(id);
+    }
     resetEditorState(); // nothing carries over from the last event edited
     Object.assign(state.editor, editorFromDraft(saved), { note });
     transitionTo('editor-info');
@@ -297,6 +301,7 @@ function editorFromDraft(saved) {
         timeWindowSeconds: Number(draft.timeWindowSeconds) > 0 ? Number(draft.timeWindowSeconds) : null,
         draftId: draft.id,
         savedAt: draft.lastModified || null,
+        savedEvent: draftEventText(saved),
         title: draft.title || '',
         description: draft.description || '',
         startDateTime: draft.startDateTime || '',
@@ -366,13 +371,18 @@ function saveDraftFromEditor() {
         // As they are now: sharing may have signed it while this save waited
         Object.assign(draft, eventFields(editor));
         if (editor.signing !== 'old') draft.signing = editor.signing;
-        const saved = await draftManager.saveDraft(draft, editor.savedAt);
+        const mine = draftEventText(draft);
+        const saved = await draftManager.saveDraft(draft, editor.savedAt, editor.savedEvent);
         editor.draftId = saved.id;
         editor.savedAt = saved.lastModified;
+        editor.savedEvent = draftEventText(saved);
+        if (editor.savedEvent !== mine) { // shared in another tab: go on with its key
+            Object.assign(editor, eventFields(saved), { signing: saved.signing || editor.signing });
+        }
         editor.savedText = text;
         showDraftSavedIndicator();
         if (draft.id && saved.id !== draft.id) {
-            Object.assign(editor, eventFields(saved), { title: saved.title });
+            editor.title = saved.title;
             if (state.editor === editor) $('ed-title').value = saved.title;
             showNotice('This script was changed in another tab, so this version is saved as its own script: “' + saved.title + '”.');
         }

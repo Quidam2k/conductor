@@ -64,6 +64,7 @@ const state = {
     qrScanner: null,            // QrScanner instance when scanning
     beamDecoder: null,          // QR Beam decoder while receiving a pack transfer
     sharePassword: null,        // Set when password-protect checkbox is checked
+    passwordFor: null,          // The editor state of the script the password box was filled in for
     weakPasswordAck: null,      // The short password the author pressed past the warning for
     shareCache: null,           // { plain, password, promise }: the locked code last made (getShareEncoded)
     wholeCode: null,            // { opened, lockedCode }: a code holding several scripts, while one is being picked
