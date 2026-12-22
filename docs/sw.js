@@ -1,6 +1,6 @@
 // conductor-build-v<N> for build vN (tests/release-consistency.spec.js). The
 // older conductor-v<N> names ran ahead of the build and are all taken.
-const CACHE_NAME = 'conductor-build-v82';
+const CACHE_NAME = 'conductor-build-v83';
 const ASSETS = [
     './', // the Home Screen start_url: must open with no signal
     './index.html',
