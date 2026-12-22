@@ -89,6 +89,12 @@ function parseDraftFile(text) {
     return validateDraft(rest).draft;
 }
 
+/** What says which event a draft belongs to and what of it was signed. */
+const DRAFT_EVENT_FIELDS = ['eventId', 'eventName', 'eventKey', 'scriptId', 'revision', 'signedStart', 'signing'];
+
+/** Those fields as one text, to tell whether another tab changed them. */
+const draftEventText = (draft) => JSON.stringify(DRAFT_EVENT_FIELDS.map(f => draft[f] || null));
+
 /** What a copy of a draft changes: its title, and what only signed copies have. */
 function draftAsCopy(draft) {
     const title = String(draft.title || 'Untitled');
@@ -151,9 +157,12 @@ function createDraftManager() {
      *     from. If the stored copy has been saved since (in another tab), it is
      *     left alone and this one becomes a separate script: "(copy)" after the
      *     title, in the same event, with no signed copies of its own yet.
+     * @param {string|null} [seenEvent] - draftEventText of the stored draft as
+     *     last seen. If another tab has shared the script or changed its event
+     *     since, the stored event fields stand and the draft's own are dropped.
      * @returns {Promise<Object>} The saved draft with id, createdAt, lastModified
      */
-    async function saveDraft(draft, seen = null) {
+    async function saveDraft(draft, seen = null, seenEvent = null) {
         const database = await ensureDB();
         const now = new Date().toISOString();
 
@@ -175,7 +184,14 @@ function createDraftManager() {
             const store = tx.objectStore(DRAFT_STORE);
             const read = store.get(toSave.id);
             read.onsuccess = () => {
-                if (seen && read.result && read.result.lastModified !== seen) {
+                const stored = read.result;
+                if (stored && seenEvent && draftEventText(stored) !== seenEvent) {
+                    for (const f of DRAFT_EVENT_FIELDS) {
+                        // No `signing` means a draft from before signing: nobody chose that
+                        if (stored[f] || f !== 'signing') toSave[f] = stored[f] || null;
+                    }
+                }
+                if (seen && stored && stored.lastModified !== seen) {
                     toSave = { ...toSave, ...draftAsCopy(toSave), id: generateId(), createdAt: now };
                 }
                 store.put(toSave);
@@ -206,7 +222,8 @@ function createDraftManager() {
 
     /**
      * Change several drafts in one go, without touching their "last modified".
-     * @param {function(Object): (Object|null)} change - fields to set, or null
+     * @param {function(Object, Object[]): (Object|null)} change - given a draft
+     *     and all of them: fields to set, or null
      * @returns {Promise<void>}
      */
     async function updateDrafts(change) {
@@ -219,7 +236,7 @@ function createDraftManager() {
             const req = store.getAll();
             req.onsuccess = () => {
                 for (const draft of req.result) {
-                    const fields = change(draft);
+                    const fields = change(draft, req.result);
                     if (fields) store.put(Object.assign(draft, fields));
                 }
             };

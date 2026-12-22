@@ -74,8 +74,8 @@ async function shareableScripts() {
 async function scriptsOfEvent(own) {
     const { editor } = own;
     const mine = { id: 'this', title: own.event.title, event: own.event, holder: editor, isThis: true };
+    await catchUp(editor);
     if (!editor.eventId) return [mine];
-    if (editor.saving) await editor.saving.catch(() => {}); // a new draft gets its id
     const drafts = (await draftManager.listDrafts().catch(() => []))
         .filter(d => d.eventId === editor.eventId)
         .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
@@ -168,14 +168,17 @@ async function ownShareText(own) {
 
 /** The event's key, made now if this is its first share. */
 async function eventKeyFor(editor) {
-    if (!editor.eventKey && editor.eventId) {
-        // Another script of the event may have been shared since this one opened
-        const sibling = (await draftManager.listDrafts().catch(() => [])).find(d => d.eventId === editor.eventId && d.eventKey);
-        if (sibling) await updateDraft(editor, { eventKey: sibling.eventKey, eventName: sibling.eventName });
-    }
+    // Another script of the event may have been shared since this one opened
+    const siblingKey = (now, all) => {
+        const sibling = !now.eventKey && now.eventId && all.find(d => d.eventId === now.eventId && d.eventKey);
+        return sibling ? { eventKey: sibling.eventKey, eventName: sibling.eventName } : null;
+    };
+    await updateDraft(editor, (now, all) => siblingKey(now, all) || {});
     if (!editor.eventKey) {
         const { key, name } = await eventKeys.create(eventNameFor(editor));
-        await updateEvent(editor, { eventKey: key, eventName: name });
+        await updateEvent(editor, (now, all) => now.eventKey ? {}
+            : siblingKey(now, all) || { eventKey: key, eventName: name });
+        if (editor.eventKey !== key) await eventKeys.remove(key); // another tab was faster
     }
     return editor.eventKey;
 }
@@ -187,6 +190,7 @@ async function eventKeyFor(editor) {
 async function signScript(key, script) {
     const { holder } = script;
     const words = eventToText(script.event);
+    const idBefore = holder.scriptId || null;
     let sealed;
     try {
         sealed = await eventKeys.seal(key, words, {
@@ -196,26 +200,69 @@ async function signScript(key, script) {
         if (e.code !== 'REVISION_LIMIT') throw e;
         sealed = await eventKeys.seal(key, words); // as a new script
     }
-    await updateDraft(holder, { scriptId: sealed.scriptId, revision: sealed.revision, signedStart: script.event.startTime });
+    await updateDraft(holder, now => {
+        // Signed in another tab meanwhile: that id, or that higher number, stands
+        const signedElsewhere = now.scriptId !== idBefore
+            || (now.scriptId === sealed.scriptId && now.revision > sealed.revision);
+        return signedElsewhere ? {}
+            : { scriptId: sealed.scriptId, revision: sealed.revision, signedStart: script.event.startTime };
+    });
     return sealed.text;
 }
 
 // ─── Writing event fields to drafts ─────────────────────────────────────────
 // `holder` is the editor state (its draft is draftId) or a stored draft (id).
+// `fields` is what to set, or a function giving that from a script's event
+// fields as they are now and the list of all drafts.
+
+const fieldsFrom = (fields, now, all) => typeof fields === 'function' ? fields(now, all) : fields;
 
 /** Set fields on every script of the holder's event, making it an event first. */
 function updateEvent(holder, fields) {
-    if (!holder.eventId) fields = { eventId: newScriptId(), ...fields };
-    const eventId = holder.eventId || fields.eventId;
-    return updateDraft(holder, fields, d => d.eventId === eventId);
+    const newId = newScriptId();
+    return updateDraft(holder, (now, all) => ({ eventId: now.eventId || newId, ...fieldsFrom(fields, now, all) }), true);
 }
 
-async function updateDraft(holder, fields, alsoIf = () => false) {
-    Object.assign(holder, fields);
+/**
+ * Set fields on the holder and its draft. Event fields another tab has written
+ * to the draft since are taken over first, in the same transaction, so a tab
+ * that does not know of a key never writes it away.
+ */
+async function updateDraft(holder, fields, wholeEvent = false) {
     if (holder.saving) await holder.saving.catch(() => {});
     const id = holder.draftId || holder.id;
-    await draftManager.updateDrafts(d => (d.id === id || alsoIf(d)) ? fields : null)
-        .catch(draftNotSaved);
+    const withFields = (from, all) => {
+        const now = { ...eventFields(from), signing: from.signing };
+        return { ...now, ...fieldsFrom(fields, now, all) };
+    };
+    let mine = null, stored = null, savedEvent = holder.savedEvent;
+    const settle = (all) => {
+        stored = all.find(d => d.id === id);
+        if (stored) savedEvent = draftEventText(stored);
+        mine = withFields(stored && savedEvent !== holder.savedEvent ? stored : holder, all);
+    };
+    const toStore = (draft, { signing, ...rest }) => {
+        if (signing && signing !== 'old') rest.signing = signing;
+        return draftEventText({ ...draft, ...rest }) === draftEventText(draft) ? null : rest;
+    };
+    try {
+        await draftManager.updateDrafts((draft, all) => {
+            if (!mine) settle(all);
+            if (draft.id === id) return toStore(draft, mine);
+            return wholeEvent && draft.eventId === mine.eventId ? toStore(draft, withFields(draft, all)) : null;
+        });
+        if (stored) savedEvent = draftEventText(stored);
+    } catch (e) {
+        draftNotSaved(e);
+    }
+    if (!mine) settle([]); // no drafts, or no storage
+    Object.assign(holder, mine, { signing: mine.signing || holder.signing, savedEvent });
+}
+
+/** Take over what another tab has written to the editor's draft since. */
+async function catchUp(editor) {
+    if (editor.saving) await editor.saving.catch(() => {}); // a new draft gets its id
+    if (editor.draftId) await updateDraft(editor, {});
 }
 
 // ─── Questions before sharing ───────────────────────────────────────────────
@@ -230,16 +277,17 @@ const pastStartsAllowed = new Set();
  */
 async function readyToShare() {
     const own = currentOwnShare();
+    if (own) await catchUp(own.editor);
     if (!signsShare(own)) return true;
     const { editor } = own;
 
-    if (editor.eventKey && !(await eventKeys.get(editor.eventKey))) {
+    const lost = editor.eventKey;
+    if (lost && !(await eventKeys.get(lost))) {
         if (!(await askConfirm('This phone no longer holds the key for “' + eventNameFor(editor) + '”. '
             + 'Sharing now makes a new key and a new badge. People who joined with the old badge will be told '
             + 'this is not from their event, so announce the new one.', 'Make a new badge', 'Go back', true))) return false;
-        await updateEvent(editor, { eventKey: null });
-        await draftManager.updateDrafts(d => d.eventId === editor.eventId ? { scriptId: null, revision: null } : null);
-        Object.assign(editor, { scriptId: null, revision: null });
+        // Unless another tab has made the new key by now
+        await updateEvent(editor, now => now.eventKey === lost ? { eventKey: null, scriptId: null, revision: null } : {});
     }
 
     // Asked once per start time. Handing a running event to a latecomer signs
@@ -405,7 +453,10 @@ for (const place of ['review', 'share']) {
         } else if (e.target.classList.contains('ev-name-input')) {
             const problem = eventNameProblem(e.target.value);
             $(place + '-event').querySelector('.ev-name-error').textContent = problem || '';
-            if (!problem && !own.editor.eventKey) await updateEvent(own.editor, { eventName: cleanEventName(e.target.value) });
+            if (!problem && !own.editor.eventKey) {
+                const eventName = cleanEventName(e.target.value);
+                await updateEvent(own.editor, now => now.eventKey ? {} : { eventName });
+            }
         }
     });
     $(place + '-event').addEventListener('click', async (e) => {
@@ -558,8 +609,10 @@ function createEventGroup(group, cards) {
  */
 async function addScriptTo(from) {
     // Being in an event is a change, so an old draft is signed from now on
-    const signing = from.signing === 'off' ? 'off' : 'on';
-    await updateEvent(from, { eventName: eventNameFor(from), signing });
+    await updateEvent(from, now => ({
+        eventName: now.eventName || eventNameFor(from), signing: now.signing === 'off' ? 'off' : 'on',
+    }));
+    const { signing } = from;
     // By way of the home screen, so "back" does not land on a review of nothing
     if (state.mode !== 'input') transitionTo('input');
     resetEditorState();
@@ -607,12 +660,13 @@ const MAX_REVISIONS_AHEAD = 1000;
  * Settle which event an imported draft belongs to. It keeps its event only if
  * this phone holds the event's key, and its script id only if no draft here has
  * it already. Otherwise it is a new script.
- * @param {Object} saved - the stored draft; changed, and saved again
+ * @param {Object} saved - the stored draft. It is changed in the store only, and
+ *     only if another tab has not settled it first
  * @returns {Promise<string>} a line for Step 1
  */
 async function settleClaims(saved) {
     const { eventKey, scriptId, revision, signedStart } = saved.claims;
-    delete saved.claims;
+    const settled = { claims: null };
     const info = await eventKeys.get(eventKey).catch(() => null);
     let note = 'This script came from an event whose key is not on this phone, so here it is a new event with its own badge. '
         + 'To keep the old badge, load that event’s locked backup first, then import this file again.';
@@ -620,13 +674,13 @@ async function settleClaims(saved) {
         const siblings = (await draftManager.listDrafts()).filter(d => d.id !== saved.id && d.eventKey === info.key);
         const [sibling] = siblings;
         const taken = siblings.some(d => d.scriptId && d.scriptId === scriptId);
-        Object.assign(saved, {
+        Object.assign(settled, {
             eventId: sibling ? sibling.eventId : eventIdOfKey(info.key), eventKey: info.key, eventName: info.name,
         });
         if (isScriptId(scriptId) && !taken) {
             const known = info.scripts.find(s => s.id === scriptId);
             const limit = (known ? known.revision : 0) + MAX_REVISIONS_AHEAD;
-            Object.assign(saved, {
+            Object.assign(settled, {
                 scriptId, revision: isWholeNumber(revision, limit) ? revision : null,
                 signedStart: typeof signedStart === 'string' ? signedStart : null,
             });
@@ -634,7 +688,7 @@ async function settleClaims(saved) {
         note = 'This script is part of “' + info.name + '”.'
             + (taken ? ' The one it was exported from is still on this phone, so this is a separate script.' : '');
     }
-    saved.lastModified = (await draftManager.saveDraft(saved)).lastModified;
+    await draftManager.updateDrafts(d => d.id === saved.id && d.claims ? settled : null);
     return note;
 }
 

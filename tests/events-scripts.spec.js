@@ -226,6 +226,27 @@ test('a script can be taken out of its event', async ({ page }) => {
     expect(after.key).not.toBe(before.key);
 });
 
+test('a tab that still knew the event does not put a script back into it', async ({ page, context }) => {
+    await h.newScript(page, { title: 'Moving out' });
+    const before = await h.openShared(page, await h.copyCode(page));
+    const other = await context.newPage();
+    await h.catchShares(other);
+    await h.goHome(other);
+    await h.openDraft(other, 'Moving out');
+
+    await page.locator('#review-event').getByRole('button', { name: 'Event key' }).click();
+    await page.click('#btn-ek-own-event');
+    await page.click('#app-confirm-yes');
+    await expect(page.locator('#ek-status')).toHaveText('This script is now an event of its own.');
+
+    await h.nextToReview(other); // saves
+    const [draft] = await h.draftsHere(other);
+    for (const field of ['eventId', 'eventKey', 'scriptId']) expect(draft[field], field).toBeFalsy();
+    const after = await h.openShared(other, await h.copyCode(other));
+    expect(after).toMatchObject({ state: 'signed', revision: 1 });
+    expect(after.key).not.toBe(before.key);
+});
+
 // ─── Drafts from before scripts were signed ─────────────────────────────────
 
 const OLD_DRAFT = {
