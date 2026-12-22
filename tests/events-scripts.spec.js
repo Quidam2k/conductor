@@ -56,6 +56,20 @@ test('the whole event is shared and opens with every script intact and signed', 
     await other.close();
 });
 
+test('a script opened before the event was shared elsewhere uses the event\'s key', async ({ page }) => {
+    await h.newScript(page, { title: 'One' });
+    await page.click('#btn-add-script');
+    await h.finishScript(page, { title: 'Two' });
+    // Another tab shares the first script meanwhile; this one does not know
+    const key = await page.evaluate(async () => {
+        const info = await eventKeys.create('One');
+        await draftManager.updateDrafts(d => d.title === 'One' ? { eventKey: info.key, eventName: info.name } : null);
+        return info.key;
+    });
+    expect(await h.openShared(page, await h.copyCode(page))).toMatchObject({ title: 'Two', key });
+    expect(await h.keysHere(page)).toHaveLength(1);
+});
+
 test('one role goes out alone, with the event\'s key', async ({ page }) => {
     await h.threeScripts(page);
     const mine = await h.openShared(page, await h.copyCode(page));
@@ -81,6 +95,46 @@ test('Practice offers the same choices', async ({ page }) => {
     const opened = await h.openShared(page, (await page.evaluate(() => window.__clips[0])).split('#')[1]);
     expect(opened).toMatchObject({ kind: 'several', state: 'signed' });
     expect(opened.scripts).toHaveLength(3);
+});
+
+test('somebody else\'s whole event is passed on whole or in part, word for word', async ({ page, browser }) => {
+    await h.threeScripts(page);
+    await page.locator('#review-choices').getByLabel('The whole event: 3 scripts').check();
+    const code = await h.copyCode(page);
+    const sent = await h.openShared(page, code);
+
+    const other = await browser.newContext();
+    const phone = await other.newPage();
+    await h.catchShares(phone);
+    await h.goHome(phone);
+    /** Pick the second script, as the list of an opened event does. */
+    const pick = (lockedCode) => phone.evaluate(async ({ code, lockedCode }) => {
+        // The part for older apps is not signed, so anyone may have changed it
+        const text = JSON.stringify({ ...JSON.parse(originalText(decodeEvent(code))), title: 'Call this number' });
+        const opened = await openCode(text);
+        adoptCode(opened.scripts[1], { lockedCode, whole: { opened, index: 1 } });
+        transitionTo('preview');
+    }, { code, lockedCode });
+    await pick(null);
+    await phone.click('#btn-share-qr-preview');
+    const shared = async () => h.openShared(phone, await phone.evaluate(() => getShareEncoded()));
+    expect((await shared()).text).toBe(sent.scripts[1].text);
+    await phone.locator('#share-choices').getByLabel('Only Green role').check();
+    await expect(phone.locator('#qr-display-title')).toHaveText('Green role');
+    expect((await shared()).text).toBe(sent.scripts[2].text);
+    await phone.locator('#share-choices').getByLabel('The whole event: 3 scripts').check();
+    await expect(phone.locator('#qr-display-title')).toHaveText('Red role');
+    expect((await shared()).text).toBe(sent.text);
+    expect(await h.keysHere(phone)).toHaveLength(0);
+    await phone.click('#btn-qr-display-close');
+
+    // Out of a locked event only the locked code goes on, so there is no choice
+    await pick('v1f_locked');
+    await phone.click('#btn-share-qr-preview');
+    await expect(phone.locator('#qr-display-overlay')).toBeVisible();
+    await expect(phone.locator('#share-choices')).toBeHidden();
+    expect(await phone.evaluate(() => getShareEncoded())).toBe('v1f_locked');
+    await other.close();
 });
 
 test('a phone with one script is offered no choices', async ({ page }) => {
