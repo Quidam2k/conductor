@@ -431,6 +431,16 @@ function createActionCard(action, index) {
     `;
     card.appendChild(header);
 
+    if (takeSaysOldWords(action)) {
+        const note = document.createElement('div');
+        note.className = 'ed-stale-take';
+        note.innerHTML = `
+            <span>Your recording may still say the old words.</span>
+            <button type="button" class="btn-outline btn-small ed-btn-record-again">🎤 Record again</button>
+        `;
+        card.appendChild(note);
+    }
+
     // Show edit form if this card is being edited
     if (state.editor.editingIndex === index) {
         card.appendChild(createActionEditForm(action, index));
@@ -764,17 +774,45 @@ function updateRecordingSectionState(section, state, errorMsg = '') {
     }
 }
 
+/** True if a saved draft other than the one being edited plays this My Voice cue. */
+async function cueInAnotherDraft(cueId) {
+    const editor = state.editor;
+    if (editor.saving) await editor.saving.catch(() => {}); // a new draft gets its id
+    const packId = packManager.getSyntheticPackId();
+    try {
+        return (await draftManager.listDrafts()).some(d => d.id !== editor.draftId
+            && (d.actions || []).some(a => a && a.pack === packId && a.cue === cueId));
+    } catch (e) {
+        return true; // cannot tell, so do not replace it
+    }
+}
+
 /**
- * Store a take for a timeline row and point the row's cue at it. A row that
- * already owns a recording replaces it; a "fresh take" row never does, because
- * the cue it has may be shared with other rows.
+ * Store a take for a timeline row and point the row's cue at it. It replaces
+ * the recording the row has only if nothing else would lose that one: no row
+ * with other words and no other draft plays it, and this is no "fresh take".
+ * Otherwise it is stored beside it. Rows with the same words go on sharing.
+ * @param {Object} action
+ * @param {AudioBuffer} audioBuffer
+ * @param {string} [words] - what was said, if the row does not have that text yet
  */
-async function saveTake(action, audioBuffer) {
-    const own = !action.freshTake && action.pack === packManager.getSyntheticPackId()
-        && action.cue && action.cue !== 'prep-lead';
+async function saveTake(action, audioBuffer, words = action.action) {
+    const packId = packManager.getSyntheticPackId();
+    const old = (action.pack === packId && action.cue !== 'prep-lead' && action.cue) || null;
+    const elsewhere = !!old && await cueInAnotherDraft(old);
+    const sharing = state.editor.actions.filter(a => old && a !== action && a.pack === packId && a.cue === old);
+    const sameWords = sharing.filter(a => normalizeCueText(a.action) === normalizeCueText(words));
+    const replace = !!old && !action.freshTake && !elsewhere && sameWords.length === sharing.length;
     const { cueId } = await packManager.saveSyntheticCue(
-        own ? action.cue : packManager.generateCueId(action.action), audioBuffer, { overwrite: !!own });
-    action.cue = cueId;
+        replace ? old : packManager.generateCueId(words), audioBuffer, { overwrite: replace });
+    const follow = sameWords.filter(a => replace || !(action.freshTake || a.freshTake));
+    for (const a of [action, ...follow]) Object.assign(a, { pack: packId, cue: cueId, recordedFor: words });
+}
+
+/** True if the row was renamed after its own-voice take was made. */
+function takeSaysOldWords(action) {
+    return !!(action.cue && action.recordedFor && action.pack === packManager.getSyntheticPackId())
+        && normalizeCueText(action.recordedFor) !== normalizeCueText(action.action);
 }
 
 /**

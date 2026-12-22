@@ -346,7 +346,7 @@ function draftContent(draft) {
         draft.title, draft.description, draft.startDateTime, draft.timezone,
         draft.repeatUntil, draft.repeatCount, repeats ? draft.codaGapSeconds ?? DEFAULT_CODA_GAP_SEC : null,
         draft.timeWindowSeconds, draft.defaultMode, draft.leadIn, draft.leadInAlone,
-        [...draft.actions].sort((a, b) => a.offsetSeconds - b.offsetSeconds),
+        draft.actions.map(({ recordedFor, ...step }) => step).sort((a, b) => a.offsetSeconds - b.offsetSeconds),
     ]);
 }
 

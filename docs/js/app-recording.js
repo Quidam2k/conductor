@@ -47,8 +47,8 @@ function findReusableSyntheticCue(text, excludeIndex) {
     for (let i = 0; i < state.editor.actions.length; i++) {
         if (i === excludeIndex) continue;
         const a = state.editor.actions[i];
-        if (a.cue && a.pack === syntheticPackId && normalizeCueText(a.action) === norm) {
-            return { pack: a.pack, cue: a.cue, fallbackText: a.fallbackText };
+        if (a.cue && a.pack === syntheticPackId && normalizeCueText(a.action) === norm && !takeSaysOldWords(a)) {
+            return { pack: a.pack, cue: a.cue, fallbackText: a.fallbackText, recordedFor: a.recordedFor };
         }
     }
     return null;
@@ -65,6 +65,7 @@ function inheritExistingCues() {
         if (reuse) {
             a.pack = reuse.pack;
             a.cue = reuse.cue;
+            a.recordedFor = reuse.recordedFor;
             a.fallbackText = a.fallbackText || reuse.fallbackText || a.action;
         }
     });
@@ -85,6 +86,7 @@ function propagateCueToDuplicates(sourceIndex) {
         if (normalizeCueText(a.action) === norm) {
             a.pack = src.pack;
             a.cue = src.cue;
+            a.recordedFor = src.recordedFor;
             a.fallbackText = a.fallbackText || src.fallbackText || a.action;
         }
     });
@@ -422,16 +424,12 @@ $('btn-batch-use').addEventListener('click', async () => {
 
     try {
         const processed = await processRecording(state_local.blob);
-        const syntheticPackId = packManager.getSyntheticPackId();
 
         if (step.kind === 'prep-lead') {
             // The one reusable lead — saved under the reserved id, no action involved.
             await packManager.saveSyntheticCue('prep-lead', processed.audioBuffer, { overwrite: true });
         } else {
             await saveTake(action, processed.audioBuffer);
-
-            // Set the pack
-            action.pack = syntheticPackId;
             action.fallbackText = action.fallbackText || action.action;
 
             // Record once, reuse the take: hand this cue to identical later rows.
@@ -677,18 +675,21 @@ $('ed-action-list').addEventListener('click', (e) => {
             return;
         }
 
+        // The form may hold newer text, and a newer tick, than the saved row
+        const editForm = section.closest('.ed-action-edit');
+        const freshCheck = editForm && editForm.querySelector('.ed-freshtake-check');
+        if (freshCheck) action.freshTake = freshCheck.checked;
+        const words = (editForm && editForm.querySelector('.ed-action-text').value.trim()) || action.action;
+
         (async () => {
             try {
                 const processed = await processRecording(recState.blob);
                 const syntheticPackId = packManager.getSyntheticPackId();
-                await saveTake(action, processed.audioBuffer);
-
-                // Set the pack to synthetic pack
-                action.pack = syntheticPackId;
+                await saveTake(action, processed.audioBuffer, words);
                 action.fallbackText = action.fallbackText || action.action;
+                card.querySelector('.ed-stale-take')?.remove();
 
                 // Refresh the form's pack/cue dropdowns
-                const editForm = section.closest('.ed-action-edit');
                 if (editForm) {
                     const packSelect = editForm.querySelector('.ed-pack-select');
                     const cueSelect = editForm.querySelector('.ed-cue-select');
@@ -805,6 +806,21 @@ $('ed-action-list').addEventListener('click', (e) => {
         return;
     }
 
+    // "Record again" on a renamed row: its form, ready to record
+    if (e.target.closest('.ed-btn-record-again')) {
+        if (state.editor.editingIndex !== index) {
+            state.editor.editingIndex = index;
+            state.editor.expandedIndex = -1;
+            renderEditorTimeline();
+        }
+        const section = $('ed-action-list').querySelector('.ed-action-edit .ed-recording-section');
+        if (isVoiceRecorderSupported()) {
+            updateRecordingSectionState(section, 'idle');
+            section.querySelector('.ed-btn-record').focus();
+        }
+        return;
+    }
+
     // Duplicate button — clones text, cue, pack and style so a repeated beat
     // keeps its recording instead of being retyped and re-recorded. Lands 10s
     // after the source and opens for editing with the seconds field focused,
@@ -862,11 +878,16 @@ $('ed-action-list').addEventListener('click', (e) => {
 
         const packId = packSelect ? packSelect.value : '';
         const cueId = cueSelect ? cueSelect.value : '';
-        const fallbackText = fallbackInput ? fallbackInput.value.trim() : '';
+        let fallbackText = fallbackInput ? fallbackInput.value.trim() : '';
+
+        // A renamed step: its fallback words follow, unless they were set apart
+        const before = state.editor.actions[index] || {};
+        const renamed = !!before.action && before.action !== actionText;
+        if (renamed && normalizeCueText(fallbackText) === normalizeCueText(before.action)) fallbackText = actionText;
 
         const freshCheck = editForm.querySelector('.ed-freshtake-check');
         const freshTake = freshCheck ? freshCheck.checked
-            : !!(state.editor.actions[index] && state.editor.actions[index].freshTake);
+            : !!before.freshTake;
 
         const newAction = {
             offsetSeconds: offset,
@@ -881,6 +902,10 @@ $('ed-action-list').addEventListener('click', (e) => {
             fallbackText: (packId && cueId && fallbackText) ? fallbackText : null,
             freshTake: freshTake,
         };
+        // The words its take was recorded for (only the editor uses this)
+        if (packId === before.pack && cueId && cueId === before.cue) {
+            newAction.recordedFor = before.recordedFor || (renamed ? before.action : undefined);
+        }
 
         // If this line already exists with its own recording and this row has no
         // cue of its own, reuse that take (unless the author opted for a fresh one).
@@ -889,6 +914,7 @@ $('ed-action-list').addEventListener('click', (e) => {
             if (reuse) {
                 newAction.pack = reuse.pack;
                 newAction.cue = reuse.cue;
+                newAction.recordedFor = reuse.recordedFor;
                 newAction.fallbackText = newAction.fallbackText || reuse.fallbackText || actionText;
             }
         }
