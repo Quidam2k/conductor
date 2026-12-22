@@ -309,6 +309,10 @@ function transitionTo(newMode) {
             .catch((e) => console.warn('Draft not saved:', e));
     }
 
+    // The same for a step form left open. (The buttons that leave this step
+    // have been through keepOpenStep already.)
+    if (state.mode === 'editor-timeline' && newMode !== state.mode) saveStepForm();
+
     // 1. Stop any running loops
     stopLoops();
     showNowNext('practice', '');

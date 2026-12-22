@@ -286,6 +286,7 @@ async function loadDraft(id) {
     // Step 1 is filled in now: what "unchanged" means for a draft from before
     // scripts were signed
     if (state.editor.signing === 'old') state.editor.oldContent = draftContent(collectDraftFromEditor());
+    state.editor.savedText = draftText(collectDraftFromEditor());
 }
 
 /** The editor fields a saved draft fills in. */
@@ -355,6 +356,7 @@ function saveDraftFromEditor() {
     const editor = state.editor;
     const draft = collectDraftFromEditor();
     const draftIdThen = editor.draftId;
+    const text = draftText(draft);
     // One at a time, so two quick saves of a new event cannot make two drafts,
     // and a slow one cannot give its id to the next event being edited.
     const write = async () => {
@@ -367,6 +369,7 @@ function saveDraftFromEditor() {
         const saved = await draftManager.saveDraft(draft, editor.savedAt);
         editor.draftId = saved.id;
         editor.savedAt = saved.lastModified;
+        editor.savedText = text;
         showDraftSavedIndicator();
         if (draft.id && saved.id !== draft.id) {
             Object.assign(editor, eventFields(saved), { title: saved.title });
@@ -378,6 +381,23 @@ function saveDraftFromEditor() {
     editor.saving = (editor.saving || Promise.resolve()).then(write, write);
     editor.saving.catch(draftNotSaved);
     return editor.saving;
+}
+
+/** A draft's contents, to tell whether anything changed since it was saved. */
+const draftText = (draft) => JSON.stringify({ ...draft, id: null });
+
+/** The page is going away: keep what is typed, if it is not in the draft yet. */
+function saveDraftOnLeaving() {
+    if (state.mode === 'editor-info') {
+        if (!state.editor.draftId && !step1HasText()) return;
+        keepStep1();
+    } else if (state.mode !== 'editor-timeline') {
+        return;
+    } else if (openStepForm()) {
+        saveStepForm(); // saves the draft too
+        return;
+    }
+    if (draftText(collectDraftFromEditor()) !== state.editor.savedText) saveDraftFromEditor().catch(() => {});
 }
 
 /** Say that a draft could not be stored, whatever screen is up. */

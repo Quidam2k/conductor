@@ -662,10 +662,55 @@ function createActionEditForm(action, index) {
     return form;
 }
 
+/** Fill a select: a first choice with no value, then [value, label] pairs. */
+function fillSelect(select, none, choices, chosen) {
+    select.innerHTML = '';
+    for (const [value, label] of [['', none], ...choices]) {
+        const opt = document.createElement('option');
+        opt.value = value;
+        opt.textContent = label;
+        select.appendChild(opt);
+    }
+    select.value = chosen;
+}
+
+/**
+ * Show a step's pack and cue in its form, and offer the others. What the step
+ * has is there from the start and stays, on this phone or not: Save reads the
+ * form, and must not drop it.
+ */
 async function populatePackDropdown(form, action) {
     const packSelect = form.querySelector('.ed-pack-select');
     const cueSelect = form.querySelector('.ed-cue-select');
     const fallbackInput = form.querySelector('.ed-fallback-text');
+    const NO_PACK = 'None (spoken by the phone)';
+    const own = action.pack || '';
+    fillSelect(packSelect, NO_PACK, own ? [[own, own]] : [], own);
+    const ttsHint = form.querySelector('.ed-tts-hint');
+    let cues = null;
+    if (own) {
+        cues = populateCueDropdown(cueSelect, own, action.cue);
+        cueSelect.style.display = '';
+        fallbackInput.style.display = '';
+        if (ttsHint) ttsHint.style.display = 'none';
+    }
+
+    // Wire pack change → populate cues
+    packSelect.onchange = async () => {
+        const packId = packSelect.value;
+        if (!packId) {
+            cueSelect.style.display = 'none';
+            fallbackInput.style.display = 'none';
+            fillSelect(cueSelect, 'Select a cue...', [], '');
+            cueSelect.dataset.pack = '';
+            if (ttsHint) ttsHint.style.display = '';
+            return;
+        }
+        await populateCueDropdown(cueSelect, packId, packId === own ? action.cue : null);
+        cueSelect.style.display = '';
+        fallbackInput.style.display = '';
+        if (ttsHint) ttsHint.style.display = 'none';
+    };
 
     try {
         const packs = await packManager.listPacks();
@@ -673,53 +718,23 @@ async function populatePackDropdown(form, action) {
         // U2: "My Voice" isn't a pre-made pack — it's record-on-the-fly. Label it
         // so that's obvious, and float it to the top of the list.
         packs.sort((a, b) => (a.id === syntheticId ? -1 : b.id === syntheticId ? 1 : 0));
-        for (const pack of packs) {
-            const opt = document.createElement('option');
-            opt.value = pack.id;
-            opt.textContent = pack.id === syntheticId ? '🎤 My Voice (record your own cues)' : pack.name;
-            if (action.pack === pack.id) opt.selected = true;
-            packSelect.appendChild(opt);
-        }
-
-        // If action already has a pack, show cue dropdown
-        if (action.pack) {
-            await populateCueDropdown(cueSelect, action.pack, action.cue);
-            cueSelect.style.display = '';
-            fallbackInput.style.display = '';
-        }
-    } catch { /* IDB not available — leave default */ }
-
-    // Wire pack change → populate cues
-    const ttsHint = form.querySelector('.ed-tts-hint');
-
-    packSelect.addEventListener('change', async () => {
-        const packId = packSelect.value;
-        if (!packId) {
-            cueSelect.style.display = 'none';
-            fallbackInput.style.display = 'none';
-            cueSelect.innerHTML = '<option value="">Select a cue...</option>';
-            if (ttsHint) ttsHint.style.display = '';
-            return;
-        }
-        await populateCueDropdown(cueSelect, packId, null);
-        cueSelect.style.display = '';
-        fallbackInput.style.display = '';
-        if (ttsHint) ttsHint.style.display = 'none';
-    });
-
-    if (action.pack && ttsHint) ttsHint.style.display = 'none';
+        const choices = packs.map(p => [p.id, p.id === syntheticId ? '🎤 My Voice (record your own cues)' : p.name]);
+        if (own && !packs.some(p => p.id === own)) choices.unshift([own, 'Voice pack not on this phone (' + own + ')']);
+        fillSelect(packSelect, NO_PACK, choices, packSelect.value);
+    } catch { /* IDB not available — leave what the step has */ }
+    await cues;
 }
 
 async function populateCueDropdown(cueSelect, packId, selectedCue) {
-    cueSelect.innerHTML = '<option value="">Select a cue...</option>';
-    const cues = await packManager.getCueList(packId);
-    for (const cueId of cues) {
-        const opt = document.createElement('option');
-        opt.value = cueId;
-        opt.textContent = cueId;
-        if (cueId === selectedCue) opt.selected = true;
-        cueSelect.appendChild(opt);
-    }
+    const NO_CUE = 'Select a cue...';
+    const own = selectedCue || '';
+    cueSelect.dataset.pack = packId;
+    fillSelect(cueSelect, NO_CUE, own ? [[own, own]] : [], own);
+    const cues = await packManager.getCueList(packId).catch(() => []);
+    if (cueSelect.dataset.pack !== packId) return; // another pack was picked meanwhile
+    const choices = cues.map(id => [id, id]);
+    if (own && !cues.includes(own)) choices.unshift([own, own + ' (not on this phone)']);
+    fillSelect(cueSelect, NO_CUE, choices, cueSelect.value);
 }
 
 // Per-block recorder state tracking. Keyed by "<actionIndex>:<cueKind>" —

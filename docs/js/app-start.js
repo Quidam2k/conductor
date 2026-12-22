@@ -287,11 +287,11 @@ $('btn-ed-cancel').addEventListener('click', async () => {
 // Editor — Step 2
 $('btn-add-action').addEventListener('click', addNewAction);
 $('btn-ed-next2').addEventListener('click', async () => {
-    // An abandoned empty edit form counts as nothing typed — prune and proceed
-    state.editor.actions = state.editor.actions.filter(a => a.action && a.action.trim());
-    state.editor.editingIndex = -1;
+    // An abandoned empty edit form counts as nothing typed — pruned by the redraw
+    if (!(await keepOpenStep())) return;
     state.editor.expandedIndex = -1;
-    saveDraftFromEditor().catch(() => {});
+    renderEditorTimeline();
+    await saveDraftFromEditor().catch(() => {}); // it may have to save under another title
     if (state.editor.actions.length === 0) {
         $('ed-timeline-error').textContent = 'Add at least one action.';
         return;
@@ -315,15 +315,16 @@ $('btn-ed-next2').addEventListener('click', async () => {
     }
     transitionTo('editor-review');
 });
-$('btn-ed-back1').addEventListener('click', () => {
-    // Leaving the screen abandons any open edit form — an empty one gets pruned
-    state.editor.editingIndex = -1;
+$('btn-ed-back1').addEventListener('click', async () => {
+    if (!(await keepOpenStep())) return;
     state.editor.expandedIndex = -1;
     transitionTo('editor-info');
 });
 
 // Editor — Save Draft
-$('btn-save-draft').addEventListener('click', () => {
+$('btn-save-draft').addEventListener('click', async () => {
+    if (!(await keepOpenStep())) return;
+    renderEditorTimeline();
     saveDraftFromEditor().catch(() => {});
 });
 
@@ -852,7 +853,11 @@ window.addEventListener('hashchange', () => {
 });
 
 // Leaving the page (or its being frozen in the back cache) frees the microphone
-window.addEventListener('pagehide', () => releaseMicrophone());
+// and keeps what was typed.
+window.addEventListener('pagehide', () => {
+    releaseMicrophone();
+    saveDraftOnLeaving();
+});
 
 // Back gesture / browser back: walk back one screen instead of leaving the
 // app (transitions push history entries — see transitionTo). From the input

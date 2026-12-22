@@ -362,12 +362,13 @@ function closeBatchRecorder() {
 
 // Wire batch recorder buttons — the whole script, or just the actions that
 // still have no cue.
-$('btn-record-batch').addEventListener('click', () => {
-    startBatchRecorder('all');
-});
-$('btn-record-missing').addEventListener('click', () => {
-    startBatchRecorder('missing');
-});
+async function openBatchRecorder(mode) {
+    if (!(await keepOpenStep())) return;
+    renderEditorTimeline();
+    startBatchRecorder(mode);
+}
+$('btn-record-batch').addEventListener('click', () => openBatchRecorder('all'));
+$('btn-record-missing').addEventListener('click', () => openBatchRecorder('missing'));
 
 // Wire batch overlay close button
 $('btn-batch-close').addEventListener('click', () => {
@@ -417,7 +418,8 @@ $('btn-batch-record').addEventListener('click', async () => {
 // Wire batch use button
 $('btn-batch-use').addEventListener('click', async () => {
     const state_local = _batchRecorderState;
-    if (!state_local.isActive || !state_local.blob) return;
+    if (!state_local.isActive || !state_local.blob || state_local.storing) return;
+    state_local.storing = true; // a second tap must not skip the next cue
 
     const step = state_local.steps[state_local.currentIdx];
     const action = state.editor.actions[step.index];
@@ -438,23 +440,27 @@ $('btn-batch-use').addEventListener('click', async () => {
         }
 
         state_local.saved = true;
-        advanceBatchRecorder();
+        saveDraftFromEditor().catch(() => {}); // the pass can end here any way it likes
+        if (_batchRecorderState === state_local) advanceBatchRecorder();
+        else updateBatchRecorderButtonVisibility(); // closed while this was being stored
     } catch (err) {
         $('batch-error-msg').textContent = err.message;
         $('batch-error-msg').style.display = '';
+    } finally {
+        state_local.storing = false;
     }
 });
 
 // Wire batch skip button
 $('btn-batch-skip').addEventListener('click', () => {
-    if (!_batchRecorderState.isActive) return;
+    if (!_batchRecorderState.isActive || _batchRecorderState.storing) return;
     advanceBatchRecorder();
 });
 
 // Wire batch re-record button
 $('btn-batch-rerecord').addEventListener('click', () => {
     const state_local = _batchRecorderState;
-    if (!state_local.objectUrl) return;
+    if (!state_local.objectUrl || state_local.storing) return;
 
     URL.revokeObjectURL(state_local.objectUrl);
     state_local.objectUrl = null;
@@ -593,8 +599,168 @@ $('btn-play-all-cues').addEventListener('click', () => {
     togglePlayAllCues($('btn-play-all-cues'), $('play-all-status'), '▶ Play all cues');
 });
 
+// ═══════════════════════════════════════════════════════════════════════════
+// The open step form: using a take, and keeping what was typed
+// ═══════════════════════════════════════════════════════════════════════════
+
+/** The last "Use This Recording", so nothing reads the form before it is done. */
+let _takeBeingStored = Promise.resolve();
+
+/**
+ * Store the take a recording block is previewing and give it to its step (or
+ * to the prep lead: one clip per pack, no step involved).
+ * @param {HTMLElement} section
+ * @returns {Promise<boolean>} false if it failed; the block then says why
+ */
+async function useTake(section) {
+    const recState = getRecorderStateForSection(section);
+    if (!recState.blob) {
+        updateRecordingSectionState(section, 'error', 'No recording to save');
+        return false;
+    }
+    recState.storing = true;
+    try {
+        if (section.dataset.cueKind === 'prep-lead') {
+            const processed = await processRecording(recState.blob);
+            await packManager.saveSyntheticCue('prep-lead', processed.audioBuffer,
+                { overwrite: true, leadIn: state.editor.leadIn });
+            await showLeadRecording(section);
+        } else {
+            const action = state.editor.actions[parseInt(section.dataset.actionIndex)];
+            // The form may hold newer text, and a newer tick, than the saved row
+            const editForm = section.closest('.ed-action-edit');
+            const freshCheck = editForm && editForm.querySelector('.ed-freshtake-check');
+            if (freshCheck) action.freshTake = freshCheck.checked;
+            const words = (editForm && editForm.querySelector('.ed-action-text').value.trim()) || action.action;
+
+            const processed = await processRecording(recState.blob);
+            await saveTake(action, processed.audioBuffer, words);
+            action.fallbackText = action.fallbackText || action.action;
+            if (editForm) {
+                await populatePackDropdown(editForm, action);
+                editForm.querySelector('.ed-fallback-text').value = action.fallbackText;
+                section.closest('.ed-action-card')?.querySelector('.ed-stale-take')?.remove();
+            }
+            // Play + Re-record: the full markup stays in place, so both keep working
+            updateRecordingSectionState(section, 'recorded');
+        }
+        recState.blob = null;
+        saveDraftFromEditor().catch(() => {});
+        return true;
+    } catch (err) {
+        updateRecordingSectionState(section, 'error', err.message);
+        return false;
+    } finally {
+        recState.storing = false;
+    }
+}
+
+/** The open step form, or null. */
+function openStepForm() {
+    return state.editor.editingIndex >= 0 ? $('ed-action-list').querySelector('.ed-action-edit') : null;
+}
+
+function askForStepText(editForm) {
+    $('ed-timeline-error').textContent = 'This step has no action text. Type it, or press Cancel.';
+    editForm.querySelector('.ed-action-text').focus();
+}
+
+/**
+ * Write a step form to its row, and the draft. The form stays on screen.
+ * @returns {boolean} false if it cannot be saved; the timeline step says why.
+ *     A new form with nothing in it is nothing to save.
+ */
+function saveStepForm(editForm = openStepForm(), index = state.editor.editingIndex) {
+    if (!editForm || !editForm.isConnected) return true;
+    const actionText = editForm.querySelector('.ed-action-text').value.trim();
+    const before = state.editor.actions[index] || {};
+    if (!actionText) {
+        if (!before.action && !before.cue) return true;
+        askForStepText(editForm);
+        return false;
+    }
+
+    const minVal = parseInt(editForm.querySelector('.ed-offset-min').value) || 0;
+    const secVal = parseInt(editForm.querySelector('.ed-offset-sec').value) || 0;
+    const offset = Math.max(0, minVal * 60 + secVal);
+
+    const styleBtn = editForm.querySelector('.ed-style-group .ed-toggle-btn.selected');
+    const hapticBtn = editForm.querySelector('.ed-haptic-group .ed-toggle-btn.selected');
+    const modeBtn = editForm.querySelector('.ed-mode-group .ed-toggle-btn.selected');
+    const countdownCheck = editForm.querySelector('.ed-countdown-check');
+
+    const packSelect = editForm.querySelector('.ed-pack-select');
+    const cueSelect = editForm.querySelector('.ed-cue-select');
+    const fallbackInput = editForm.querySelector('.ed-fallback-text');
+
+    const packId = packSelect ? packSelect.value : '';
+    const cueId = cueSelect ? cueSelect.value : '';
+    let fallbackText = fallbackInput ? fallbackInput.value.trim() : '';
+
+    // A renamed step: its fallback words follow, unless they were set apart
+    const renamed = !!before.action && before.action !== actionText;
+    if (renamed && normalizeCueText(fallbackText) === normalizeCueText(before.action)) fallbackText = actionText;
+
+    const freshCheck = editForm.querySelector('.ed-freshtake-check');
+    const freshTake = freshCheck ? freshCheck.checked : !!before.freshTake;
+
+    const newAction = {
+        offsetSeconds: offset,
+        action: actionText,
+        style: styleBtn ? styleBtn.dataset.val : 'normal',
+        hapticPattern: hapticBtn ? hapticBtn.dataset.val : 'double',
+        mode: (modeBtn && (modeBtn.dataset.val === 'cue' || modeBtn.dataset.val === 'clip')) ? modeBtn.dataset.val : null,
+        countdown: countdownCheck.checked,
+        audioAnnounce: true,
+        pack: packId || null,
+        cue: cueId || null,
+        fallbackText: (packId && cueId && fallbackText) ? fallbackText : null,
+        freshTake: freshTake,
+    };
+    // The words its take was recorded for (only the editor uses this)
+    if (packId === before.pack && cueId && cueId === before.cue) {
+        newAction.recordedFor = before.recordedFor || (renamed ? before.action : undefined);
+    }
+
+    // If this line already exists with its own recording and this row has no
+    // cue of its own, reuse that take (unless the author opted for a fresh one).
+    if (!newAction.pack && !newAction.cue && !freshTake) {
+        const reuse = findReusableSyntheticCue(actionText, index);
+        if (reuse) {
+            newAction.pack = reuse.pack;
+            newAction.cue = reuse.cue;
+            newAction.recordedFor = reuse.recordedFor;
+            newAction.fallbackText = newAction.fallbackText || reuse.fallbackText || actionText;
+        }
+    }
+
+    state.editor.actions[index] = newAction;
+    saveDraftFromEditor().catch(() => {});
+    return true;
+}
+
+/**
+ * Before anything redraws or leaves the list: save the open form as if Save was
+ * pressed. A take nobody has pressed "Use" on would be lost, so ask about it.
+ * @returns {Promise<boolean>} false when the person has to look at the form first
+ */
+async function keepOpenStep(editForm = openStepForm(), index = state.editor.editingIndex) {
+    await _takeBeingStored;
+    for (const section of $('ed-action-list').querySelectorAll('.ed-recording-section.preview')) {
+        if (await askConfirm('You have not used your new recording yet. Use it?', 'Use it', 'Throw it away')) {
+            if (!(await useTake(section))) return false;
+        } else {
+            getRecorderStateForSection(section).blob = null;
+            updateRecordingSectionState(section, 'idle');
+        }
+    }
+    if (!saveStepForm(editForm, index)) return false;
+    state.editor.editingIndex = -1;
+    return true;
+}
+
 // Event delegation for timeline editor actions
-$('ed-action-list').addEventListener('click', (e) => {
+$('ed-action-list').addEventListener('click', async (e) => {
     const card = e.target.closest('.ed-action-card, .ed-prep-lead-card');
     if (!card) return;
     const index = parseInt(card.dataset.index);
@@ -651,87 +817,9 @@ $('ed-action-list').addEventListener('click', (e) => {
     // Use this recording button
     if (e.target.closest('.ed-btn-use-recording')) {
         const section = e.target.closest('.ed-recording-section');
-        const actionIndex = parseInt(section.dataset.actionIndex);
-        const recState = getRecorderStateForSection(section);
-        const action = state.editor.actions[actionIndex];
-
-        if (!recState.blob) {
-            updateRecordingSectionState(section, 'error', 'No recording to save');
-            return;
-        }
-
-        // Prep lead: one reusable clip per pack, saved under the reserved id —
-        // no action involved, nothing else changes.
-        if (section.dataset.cueKind === 'prep-lead') {
-            (async () => {
-                try {
-                    const processed = await processRecording(recState.blob);
-                    await packManager.saveSyntheticCue('prep-lead', processed.audioBuffer,
-                        { overwrite: true, leadIn: state.editor.leadIn });
-                    await showLeadRecording(section);
-                    saveDraftFromEditor().catch(() => {});
-                    protectRecordings();
-                } catch (err) {
-                    updateRecordingSectionState(section, 'error', err.message);
-                }
-            })();
-            return;
-        }
-
-        // The form may hold newer text, and a newer tick, than the saved row
-        const editForm = section.closest('.ed-action-edit');
-        const freshCheck = editForm && editForm.querySelector('.ed-freshtake-check');
-        if (freshCheck) action.freshTake = freshCheck.checked;
-        const words = (editForm && editForm.querySelector('.ed-action-text').value.trim()) || action.action;
-
-        (async () => {
-            try {
-                const processed = await processRecording(recState.blob);
-                const syntheticPackId = packManager.getSyntheticPackId();
-                await saveTake(action, processed.audioBuffer, words);
-                action.fallbackText = action.fallbackText || action.action;
-                card.querySelector('.ed-stale-take')?.remove();
-
-                // Refresh the form's pack/cue dropdowns
-                if (editForm) {
-                    const packSelect = editForm.querySelector('.ed-pack-select');
-                    const cueSelect = editForm.querySelector('.ed-cue-select');
-
-                    // Reload pack list
-                    await populatePackDropdown(editForm, action);
-
-                    // Select the synthetic pack
-                    if (packSelect) packSelect.value = syntheticPackId;
-
-                    // Show and populate cue dropdown
-                    if (cueSelect) {
-                        await populateCueDropdown(cueSelect, syntheticPackId, action.cue);
-                        cueSelect.style.display = '';
-                    }
-
-                    // Show fallback input
-                    const fallbackInput = editForm.querySelector('.ed-fallback-text');
-                    if (fallbackInput) {
-                        fallbackInput.value = action.fallbackText;
-                        fallbackInput.style.display = '';
-                    }
-
-                    // Hide TTS hint
-                    const ttsHint = editForm.querySelector('.ed-tts-hint');
-                    if (ttsHint) ttsHint.style.display = 'none';
-                }
-
-                // Show the recorded state (Play + Re-record) — full markup
-                // stays in place so both buttons keep working.
-                updateRecordingSectionState(section, 'recorded');
-
-                // Trigger draft save
-                saveDraftFromEditor().catch(() => {});
-                protectRecordings();
-            } catch (err) {
-                updateRecordingSectionState(section, 'error', err.message);
-            }
-        })();
+        if (getRecorderStateForSection(section).storing) return; // a second tap
+        _takeBeingStored = useTake(section);
+        _takeBeingStored.then(used => { if (used) protectRecordings(); });
         return;
     }
 
@@ -801,9 +889,14 @@ $('ed-action-list').addEventListener('click', (e) => {
         return;
     }
 
+    // What follows redraws the list, so the open form is kept first
+    const editing = state.editor.editingIndex;
+    const redraws = (editing === index) ? '.ed-btn-edit, .ed-btn-duplicate' : '.ed-action-header, .ed-btn-record-again';
+    if (e.target.closest(redraws) && !(await keepOpenStep())) return;
+
     // Edit button
     if (e.target.closest('.ed-btn-edit')) {
-        state.editor.editingIndex = (state.editor.editingIndex === index) ? -1 : index;
+        state.editor.editingIndex = (editing === index) ? -1 : index;
         state.editor.expandedIndex = -1;
         renderEditorTimeline();
         return;
@@ -863,72 +956,9 @@ $('ed-action-list').addEventListener('click', (e) => {
     // Save action form
     if (e.target.closest('.ed-btn-save')) {
         const editForm = card.querySelector('.ed-action-edit');
-        const actionText = editForm.querySelector('.ed-action-text').value.trim();
-        if (!actionText) return; // silently refuse
-
-        const minVal = parseInt(editForm.querySelector('.ed-offset-min').value) || 0;
-        const secVal = parseInt(editForm.querySelector('.ed-offset-sec').value) || 0;
-        const offset = Math.max(0, minVal * 60 + secVal);
-
-        const styleBtn = editForm.querySelector('.ed-style-group .ed-toggle-btn.selected');
-        const hapticBtn = editForm.querySelector('.ed-haptic-group .ed-toggle-btn.selected');
-        const modeBtn = editForm.querySelector('.ed-mode-group .ed-toggle-btn.selected');
-        const countdownCheck = editForm.querySelector('.ed-countdown-check');
-
-        const packSelect = editForm.querySelector('.ed-pack-select');
-        const cueSelect = editForm.querySelector('.ed-cue-select');
-        const fallbackInput = editForm.querySelector('.ed-fallback-text');
-
-        const packId = packSelect ? packSelect.value : '';
-        const cueId = cueSelect ? cueSelect.value : '';
-        let fallbackText = fallbackInput ? fallbackInput.value.trim() : '';
-
-        // A renamed step: its fallback words follow, unless they were set apart
-        const before = state.editor.actions[index] || {};
-        const renamed = !!before.action && before.action !== actionText;
-        if (renamed && normalizeCueText(fallbackText) === normalizeCueText(before.action)) fallbackText = actionText;
-
-        const freshCheck = editForm.querySelector('.ed-freshtake-check');
-        const freshTake = freshCheck ? freshCheck.checked
-            : !!before.freshTake;
-
-        const newAction = {
-            offsetSeconds: offset,
-            action: actionText,
-            style: styleBtn ? styleBtn.dataset.val : 'normal',
-            hapticPattern: hapticBtn ? hapticBtn.dataset.val : 'double',
-            mode: (modeBtn && (modeBtn.dataset.val === 'cue' || modeBtn.dataset.val === 'clip')) ? modeBtn.dataset.val : null,
-            countdown: countdownCheck.checked,
-            audioAnnounce: true,
-            pack: packId || null,
-            cue: cueId || null,
-            fallbackText: (packId && cueId && fallbackText) ? fallbackText : null,
-            freshTake: freshTake,
-        };
-        // The words its take was recorded for (only the editor uses this)
-        if (packId === before.pack && cueId && cueId === before.cue) {
-            newAction.recordedFor = before.recordedFor || (renamed ? before.action : undefined);
-        }
-
-        // If this line already exists with its own recording and this row has no
-        // cue of its own, reuse that take (unless the author opted for a fresh one).
-        if (!newAction.pack && !newAction.cue && !freshTake) {
-            const reuse = findReusableSyntheticCue(actionText, index);
-            if (reuse) {
-                newAction.pack = reuse.pack;
-                newAction.cue = reuse.cue;
-                newAction.recordedFor = reuse.recordedFor;
-                newAction.fallbackText = newAction.fallbackText || reuse.fallbackText || actionText;
-            }
-        }
-
-        state.editor.actions[index] = newAction;
-        state.editor.editingIndex = -1;
+        if (!editForm.querySelector('.ed-action-text').value.trim()) { askForStepText(editForm); return; }
+        if (!(await keepOpenStep(editForm, index))) return;
         renderEditorTimeline();
-
-        // Auto-save draft silently after action edit
-        saveDraftFromEditor().catch(() => {});
-
         return;
     }
 
@@ -951,7 +981,9 @@ $('ed-action-list').addEventListener('click', (e) => {
     }
 });
 
-function addNewAction() {
+async function addNewAction() {
+    if (!(await keepOpenStep())) return;
+    state.editor.actions.sort((a, b) => a.offsetSeconds - b.offsetSeconds);
     const lastOffset = state.editor.actions.length > 0
         ? state.editor.actions[state.editor.actions.length - 1].offsetSeconds + 15
         : 0;
