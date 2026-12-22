@@ -141,6 +141,43 @@ for (const at of ['/index.html', '/index.html?demo']) test(`a deployed index.htm
     await context.close();
 });
 
+// Page and app files belong together: a page from the next build, stored beside
+// this build's files, would run old code (or, offline, find files missing).
+test('a page from another build is not stored among this build\'s files', async ({ browser }) => {
+    const html = fs.readFileSync(path.join(DOCS, 'index.html'), 'utf8');
+    const next = html.replace(/(<span id="app-version">)v\d+/, '$1v9999');
+    expect(next).not.toBe(html);
+    const { context, page } = await installed(browser);
+    overrides.set('/index.html', Buffer.from(next)); // deployed, but its sw.js has not arrived yet
+    for (let i = 0; i < 2; i++) {
+        await page.goto('about:blank');
+        const fresh = page.waitForEvent('requestfinished', { timeout: 5000 }).catch(() => {});
+        await page.goto(base + '/index.html');
+        await fresh;
+        await page.waitForTimeout(500);
+    }
+    expect(await cachedText(page, base + '/index.html')).not.toContain('v9999');
+    await expect(page.locator('#app-version')).not.toHaveText('v9999');
+    await context.close();
+});
+
+// Builds up to v82 store the new page at once, before the new files.
+test('with an app file missing and no signal, the single-file copy opens with the same event', async ({ browser }) => {
+    const { context, page } = await installed(browser);
+    await page.click('#btn-demo');
+    const code = await page.evaluate(() => encodeEvent(state.event));
+    await page.evaluate(async (url) => {
+        for (const k of await caches.keys()) await (await caches.open(k)).delete(url);
+    }, base + '/js/app-live.js');
+    await clearHttpCache(context, page); // it must not answer for the missing file
+    offline = true;
+    await page.goto('about:blank');
+    await page.goto(base + '/index.html#' + code).catch(() => {}); // interrupted by the move to the copy
+    await page.waitForURL(u => u.pathname === '/conductor.html' && u.hash === '#' + code);
+    await expect(page.locator('#screen-preview')).toBeVisible();
+    await context.close();
+});
+
 test('pack zips go to the network and are never stored', async ({ browser }) => {
     const { context, page } = await installed(browser);
     // A download link asks for HTML, like a page; the app's own install does not.

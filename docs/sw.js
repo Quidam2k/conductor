@@ -29,6 +29,15 @@ const ASSETS = [
     './js/robotVoice.js',
     './js/draftManager.js',
     './js/circularTimeline.js',
+    './js/app-core.js',
+    './js/app-input.js',
+    './js/app-preview.js',
+    './js/app-live.js',
+    './js/app-editor.js',
+    './js/app-recording.js',
+    './js/app-share.js',
+    './js/app-packs.js',
+    './js/app-start.js',
     './lib/pako.min.js',
     './lib/robot-voice.js',
     './lib/lame.min.js',
@@ -67,9 +76,9 @@ self.addEventListener('activate', (e) => {
 // Fetch strategy:
 // - HTML navigations: stale-while-revalidate. Serve cached HTML instantly so the
 //   app starts offline-fast, but always kick off a background fetch to update the
-//   cache for the next load. Combined with the page's controllerchange reload,
-//   users get the new UI on their second visit after a deploy — never stuck on
-//   stale HTML waiting for a CACHE_NAME bump.
+//   cache for the next load. A page that names another build (#app-version) is
+//   not stored: it needs that build's files, which its own new SW brings in one
+//   go; the page's controllerchange reload then shows it.
 // - Other assets: cache-first, but only the files in ASSETS. CACHE_NAME follows
 //   the build, and the new SW's install re-fetches them all.
 // - Everything else (pack zips above all) goes to the network and is never
@@ -97,8 +106,12 @@ self.addEventListener('fetch', (e) => {
         // waitUntil keeps the worker alive until the fresh copy is stored.
         e.waitUntil(network.then(resp => {
             if (!resp.ok) return;
-            const copy = resp.clone(); // before the page reads the body
-            return caches.open(CACHE_NAME).then(cache => cache.put(key, copy));
+            const copy = resp.clone(), look = resp.clone(); // before the page reads the body
+            return look.text().then(html => {
+                const build = html.match(/<span id="app-version">(v\d+)</);
+                if (build && CACHE_NAME !== 'conductor-build-' + build[1]) return;
+                return caches.open(CACHE_NAME).then(cache => cache.put(key, copy));
+            });
         }).catch(() => {}));
         // The stored copy first (offline-fast); the network only on a miss.
         e.respondWith(fromCache(key).then(cached => cached || network));

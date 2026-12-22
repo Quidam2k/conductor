@@ -49,8 +49,8 @@ test.describe('ship:check catches a forgotten step', () => {
         expect(runShipChecks({ root })).toEqual([]);
     });
 
-    test('one character changed in the main inline script, no rebuild', () => {
-        edit('index.html', '// KEEP THIS THE FIRST STATEMENT of this script',
+    test('one character changed in an app script, no rebuild', () => {
+        edit('js/app-start.js', '// KEEP THIS THE FIRST STATEMENT of this script',
             '// KEEP THIS THE FIRST STATEMENt of this script');
         expect(runShipChecks({ root })).toEqual([
             'docs/conductor.html is stale: run python scripts/build-standalone.py and commit the result',

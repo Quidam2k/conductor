@@ -301,7 +301,7 @@ test('an unlocked event keeps its own locked code even with a stale editor passw
 
 // The snapshot is the file as delivered: nothing that runs before it (the
 // head script, the libraries) may have written into the page, and it must
-// stay the first statement of the main script.
+// stay the first statement of the last app file, so every script tag is in it.
 test('the snapshot matches the delivered index.html', async ({ page }) => {
     await page.goto('/');
     await page.click('#btn-demo');   // put event text on the live page first
@@ -316,7 +316,26 @@ test('the snapshot matches the delivered index.html', async ({ page }) => {
         return { same: a === b, at: i, snap: a.slice(i, i + 80), file: b.slice(i, i + 80), len: a.length };
     });
     expect(r, JSON.stringify(r)).toMatchObject({ same: true });
-    expect(r.len).toBeGreaterThan(100000);
+    expect(r.len).toBeGreaterThan(50000);
+});
+
+// The app files arrive one by one. While the last one is still on its way, a
+// tap must not be able to put event text on the page the snapshot is taken from.
+test('a tap before the last app file arrives does not reach the snapshot', async ({ page }) => {
+    let release;
+    const held = new Promise(r => { release = r; });
+    await page.route('**/js/app-start.js', async route => { await held; await route.continue(); });
+    await page.goto('/', { waitUntil: 'commit' });
+    await page.waitForFunction(() => typeof packEventsMap !== 'undefined'); // the file before it has run
+    await page.evaluate(() => { for (const b of document.querySelectorAll('button')) if (b.offsetParent) b.click(); }); // what a finger can reach
+    release();
+    await page.waitForFunction(() => typeof PRISTINE_HTML !== 'undefined');
+    const same = await page.evaluate(async () => {
+        const src = await (await fetch('index.html', { cache: 'no-store' })).text();
+        const norm = (h) => h.replace(/^<!DOCTYPE html>\n/, '').replace(/\s*<\/body><\/html>$/, '');
+        return norm(PRISTINE_HTML) === norm(new DOMParser().parseFromString(src, 'text/html').documentElement.outerHTML);
+    });
+    expect(same).toBe(true);
 });
 
 // (h)

@@ -510,19 +510,25 @@ function wholeCall(expr, names) {
 // Scope: template literals assigned straight to .innerHTML. Markup built by
 // string concatenation is covered by the next lint.
 test('innerHTML templates interpolate only escaped or known-safe values', () => {
-    const src = fs.readFileSync(path.join(__dirname, '..', 'docs', 'index.html'), 'utf8');
-    const lineOf = (pos) => src.slice(0, pos).split('\n').length;
+    const docs = path.join(__dirname, '..', 'docs');
+    const files = ['index.html', ...fs.readdirSync(path.join(docs, 'js')).filter(f => /^app-.*\.js$/.test(f)).map(f => 'js/' + f)];
+    expect(files.length).toBeGreaterThan(1);
     const bad = [];
-    const re = /\.innerHTML\s*=\s*`/g;
-    let m, templates = 0;
-    while ((m = re.exec(src))) {
-        templates++;
-        const { exprs } = templateExprs(src, m.index + m[0].length - 1);
-        for (const { expr, at } of exprs) {
-            if (wholeCall(expr, ['escapeHtml', 'styleClass'])) continue;
-            if (SAFE_SQUASHED.has(squash(expr))) continue;
-            if (literalOnly(expr)) continue;
-            bad.push('line ' + lineOf(at) + ': ${' + expr + '}');
+    let templates = 0;
+    for (const file of files) {
+        const src = fs.readFileSync(path.join(docs, file), 'utf8');
+        const lineOf = (pos) => src.slice(0, pos).split('\n').length;
+        const re = /\.innerHTML\s*=\s*`/g;
+        let m;
+        while ((m = re.exec(src))) {
+            templates++;
+            const { exprs } = templateExprs(src, m.index + m[0].length - 1);
+            for (const { expr, at } of exprs) {
+                if (wholeCall(expr, ['escapeHtml', 'styleClass'])) continue;
+                if (SAFE_SQUASHED.has(squash(expr))) continue;
+                if (literalOnly(expr)) continue;
+                bad.push(file + ' line ' + lineOf(at) + ': ${' + expr + '}');
+            }
         }
     }
     expect(templates).toBeGreaterThanOrEqual(6); // 6 at v81: the scan is really finding them
