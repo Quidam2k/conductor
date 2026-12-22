@@ -2,7 +2,7 @@
  * Conductor PWA - QR Beam codec
  *
  * Phone-to-phone payload transfer over animated QR codes using LT (Luby
- * Transform) fountain codes. The sender loops encoded frames on screen; the
+ * Transform) fountain codes. The sender shows encoded frames on screen; the
  * receiver scans frames in any order, tolerating arbitrary frame loss, until
  * enough have arrived to reconstruct the payload.
  *
@@ -185,9 +185,9 @@ function beamXorInto(target, source) {
  *
  * The frame sequence is deterministic: seeds 0..k-1 are the systematic pass
  * (each source block once — a lossless receiver finishes in exactly k frames),
- * seeds k..cycleLength-1 are fountain repair frames. nextFrame() loops the
- * cycle forever; receivers that missed frames pick them up on later loops,
- * with repair frames recovering gaps early.
+ * and every seed after that is a new fountain repair frame. The sequence never
+ * repeats, so each frame a receiver catches is likely to help, whichever ones
+ * it missed and whenever it started watching.
  *
  * @param {Uint8Array|ArrayBuffer} payload - raw payload (gzipped internally)
  * @param {object} [opts]
@@ -219,8 +219,6 @@ function createBeamEncoder(payload, opts) {
     }
 
     const cdf = beamRobustSolitonCdf(k);
-    // Systematic pass + ~50% repair frames per loop
-    const cycleLength = k + Math.max(4, Math.ceil(k / 2));
     let cursor = 0;
 
     function frameAt(seed) {
@@ -245,7 +243,6 @@ function createBeamEncoder(payload, opts) {
     return {
         k,
         blockSize,
-        cycleLength,
         payloadType: typeName,
         compressedLength: data.length,
         rawLength: raw.length,
@@ -253,11 +250,11 @@ function createBeamEncoder(payload, opts) {
         frameAt,
         nextFrame: function () {
             const s = cursor;
-            cursor = (cursor + 1) % cycleLength;
+            cursor = (cursor + 1) >>> 0;  // the header's seed field is 32-bit
             return frameAt(s);
         },
-        /** 0..1 position within the current loop (drives the progress ring) */
-        cyclePosition: function () { return cursor / cycleLength; },
+        /** 0..1 through the first pass, then stays at 1 (drives the progress bar) */
+        cyclePosition: function () { return Math.min(cursor, k) / k; },
         reset: function () { cursor = 0; },
     };
 }
@@ -340,15 +337,15 @@ function createBeamDecoder() {
 
     /** All k blocks known — inflate and verify the raw-payload CRC. */
     function finish() {
-        const assembled = new Uint8Array(params.k * params.blockSize);
-        for (let i = 0; i < params.k; i++) {
-            assembled.set(known[i], i * params.blockSize);
-        }
-        const data = assembled.subarray(0, params.length);
         // Corruption surfaces either as an inflate failure (gzip's internal
         // integrity check) or as a raw-CRC mismatch — same terminal state.
         let inflated;
         try {
+            const assembled = new Uint8Array(params.k * params.blockSize);
+            for (let i = 0; i < params.k; i++) {
+                assembled.set(known[i], i * params.blockSize);
+            }
+            const data = assembled.subarray(0, params.length);
             inflated = boundedGunzip(data, BEAM_MAX_RECEIVE_BYTES[params.type]);
         } catch (e) {
             failed = { reason: e.tooLarge ? 'too-large' : 'crc-mismatch' };
@@ -406,6 +403,8 @@ function createBeamDecoder() {
                 known = new Array(k).fill(null);
             } else if (crc !== params.crc || k !== params.k || blockSize !== params.blockSize) {
                 return result('rejected', { reason: 'mixed-payload' });
+            } else if (frame.length !== BEAM_HEADER_SIZE + params.blockSize) {
+                return result('rejected', { reason: 'bad-length' });
             }
 
             if (seenSeeds.has(seed)) {

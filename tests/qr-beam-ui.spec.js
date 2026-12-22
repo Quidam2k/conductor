@@ -136,7 +136,7 @@ test('beam loopback: QR frames survive render + scan and import as a pack', asyn
 
         let final = null;
         let frames = 0;
-        for (let seed = 0; seed < enc.cycleLength && !final; seed++) {
+        for (let seed = 0; seed < enc.k * 3 && !final; seed++) {
             QrCreator.render({
                 text: enc.frameAt(seed),
                 radius: 0, ecLevel: 'L', fill: '#000000', background: '#ffffff', size: 480,
@@ -431,7 +431,7 @@ test('beam loopback: an event code survives render + scan as an event payload', 
         const canvas = document.createElement('canvas');
 
         let final = null, frames = 0;
-        for (let seed = 0; seed < enc.cycleLength && !final; seed++) {
+        for (let seed = 0; seed < enc.k * 3 && !final; seed++) {
             QrCreator.render({
                 text: enc.frameAt(seed),
                 radius: 0, ecLevel: 'L', fill: '#000000', background: '#ffffff', size: 480,
