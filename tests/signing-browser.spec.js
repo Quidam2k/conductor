@@ -42,6 +42,26 @@ test('make a key, sign, share, open, lose the key', async ({ page }) => {
     expect(r).toEqual({ same: true, state: 'signed', tampered: 'changed', gone: null, back: true, deleted: 'deleted' });
 });
 
+test('two tabs signing at once never share a number', async ({ page, context }) => {
+    const other = await context.newPage();
+    await other.goto('/test-encoder.html');
+    if (await other.evaluate(() => typeof openCode === 'undefined')) await other.addScriptTag({ url: '/js/eventSigning.js' });
+    const key = await page.evaluate(async () => (await createEventKeys().create('Big March')).key);
+    const sealMany = ([key, event, name]) => {
+        const keys = createEventKeys();
+        return Promise.all(Array.from({ length: 5 }, (_, i) =>
+            keys.seal(key, JSON.stringify({ ...event, title: name + i }), { scriptId: 'abcd2345' }).then(s => s.revision)));
+    };
+    const all = (await Promise.all([page.evaluate(sealMany, [key, EVENT, 'North ']), other.evaluate(sealMany, [key, EVENT, 'South '])])).flat();
+    expect(all.sort((a, b) => a - b)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+});
+
+test('names are judged the same in every browser', async ({ page }) => {
+    const problems = await page.evaluate(() => ['Big March', '\u{1F468}\u200D\u{1F469}\u200D\u{1F467} walk', '\u2764\uFE0F', '\u3164', 'Big\u00ADMarch', 'Big\u200CMarch', ' ']
+        .map(n => eventNameProblem(n) !== null));
+    expect(problems).toEqual([false, false, false, true, true, true, true]);
+});
+
 test('a key that is not a point on the curve is refused, not an error', async ({ page }) => {
     const state = await page.evaluate(async (event) => {
         const pair = await crypto.subtle.generateKey(SIGN_KEY_TYPE, true, ['sign', 'verify']);
@@ -74,4 +94,14 @@ test('a joined event is kept, without its name', async ({ page }) => {
     const stored = await page.evaluate(() => localStorage.getItem('conductor-joined-events'));
     expect(stored).toContain(code.split(' ')[1]);
     expect(stored).not.toContain('Big March');
+});
+
+test('a scanned code is explained the same in every browser', async ({ page }) => {
+    if (await page.evaluate(() => typeof explainCode === 'undefined')) await page.addScriptTag({ url: '/js/codeExplain.js' });
+    const kinds = await page.evaluate(() => ['bit.ly/3xyz', 'java\tscript:alert(1)', 'https://evil.com/#v1_AAAA', 'sgnl://linkdevice?uuid=a', 'https://xn--pple-43d.com/', 'hello', 'https://' + 'a.'.repeat(40000) + 'com']
+        .map(t => explainCode(t).kind));
+    expect(kinds).toEqual(['web', 'script', 'conductor', 'account-link', 'web', 'text', 'text']);
+    const mail = await page.evaluate(() => explainCode('mailto:%E2%80%AEa@x.example?bcc=b@x.example'));
+    expect(mail.sentence).toBe('Your phone would start an email to “a@x.example”, with a copy to someone else.');
+    expect(mail.facts.map(f => f.label)).toEqual(['Invisible characters', 'To', 'Hidden copy to']);
 });
