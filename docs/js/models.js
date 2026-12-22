@@ -105,6 +105,10 @@ function createTimelineAction(overrides = {}) {
  *   "coda" breath). Meaningful whenever either bound (repeatUntil or repeatCount)
  *   is set. Default DEFAULT_CODA_GAP_SEC.
  * @property {string|null} [visualMode] - "circular" or "vertical" (default "circular")
+ * @property {string|null} [leadIn] - Spoken warning before each step, max
+ *   MAX_LEAD_IN_CHARS. Absent = DEFAULT_LEAD_IN.
+ * @property {boolean|null} [leadInAlone] - Say only the warning, without the
+ *   step's name. Absent = false.
  * @property {Object|null} [briefing] - Persistent reference info displayed during event
  *   @property {string|null} [briefing.role] - Participant role description
  *   @property {string|null} [briefing.event] - Event-level description/context
@@ -137,6 +141,35 @@ function createTimelineAction(overrides = {}) {
  * @property {string} createdAt - ISO 8601
  * @property {string} updatedAt - ISO 8601
  */
+
+// ─── Spoken warning ("lead-in") ─────────────────────────────────────────────
+
+/** What is said before a step's name unless the event sets its own words. */
+const DEFAULT_LEAD_IN = 'Get ready to';
+
+/** Longest custom warning, in characters. */
+const MAX_LEAD_IN_CHARS = 40;
+
+/** One trimmed line: control characters and line breaks removed. */
+function tidyLeadIn(value) {
+    if (typeof value !== 'string') return '';
+    return value.replace(/[\u0000-\u001F\u007F-\u009F\u2028\u2029]+/g, ' ').trim();
+}
+
+function isLeadInTooLong(value) {
+    return Array.from(tidyLeadIn(value)).length > MAX_LEAD_IN_CHARS;
+}
+
+/**
+ * A custom warning ready to store or speak, or null for the default (missing,
+ * empty, not text, or the default words themselves).
+ * @param {*} value
+ * @returns {string|null}
+ */
+function cleanLeadIn(value) {
+    const text = Array.from(tidyLeadIn(value)).slice(0, MAX_LEAD_IN_CHARS).join('').trim();
+    return (text && text !== DEFAULT_LEAD_IN) ? text : null;
+}
 
 // ─── Conversion helpers ─────────────────────────────────────────────────────
 
@@ -219,6 +252,8 @@ function embeddedEventToEvent(embedded) {
         defaultMode: embedded.defaultMode ?? 'cue',
         visualMode: embedded.visualMode ?? 'circular',
         briefing: embedded.briefing || null,
+        leadIn: cleanLeadIn(embedded.leadIn),
+        leadInAlone: embedded.leadInAlone === true,
         createdAt: now,
         updatedAt: now,
     };
@@ -249,6 +284,8 @@ function eventToEmbeddedEvent(event) {
         defaultMode: (event.defaultMode && event.defaultMode !== 'cue') ? event.defaultMode : null,
         visualMode: event.visualMode !== 'circular' ? event.visualMode : null,
         briefing: event.briefing || null,
+        leadIn: cleanLeadIn(event.leadIn),
+        leadInAlone: event.leadInAlone === true ? true : null,
     };
 }
 

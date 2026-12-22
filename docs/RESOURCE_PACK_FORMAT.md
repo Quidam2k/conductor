@@ -124,6 +124,8 @@ Rules:
 - When several cues land closer together than the notice lead, they share one announcement, given before the first of them. The lead clip comes from the pack of the cue that **opens** the group; each named cue's own clip follows in order.
 - Group members whose cue clips are missing are simply skipped in the stitch.
 - No `prep-lead` in the pack → no recorded prep. The built-in robot voice reads it ("Get ready to a, b and c") in the same baked track.
+- An event can change the typed words (`Lead-in:` in the text format). A recorded `prep-lead` still wins over them, so record the words you want heard.
+- With `Lead-in only: yes`, `prep-lead` plays by itself, with no cue-name clips after it, and needs none to be present. It can be any short sound your group knows.
 
 > **Legacy:** older packs carried per-cue `notice-{cueId}` clips. The audio service no longer consults them; packs may still contain them and they are ignored.
 

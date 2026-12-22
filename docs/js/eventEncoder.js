@@ -407,6 +407,17 @@ function validateAndComplete(eventData) {
     const defaultMode = pickKnown(eventData.defaultMode, PLAYBACK_MODES, 'cue', 'playback mode', warnings);
     const visualMode = pickKnown(eventData.visualMode, VISUAL_MODES, 'circular', 'timeline view', warnings);
 
+    const leadIn = eventData.leadIn ?? null;
+    if (leadIn !== null && typeof leadIn !== 'string') {
+        warnings.push('Ignored a warning phrase that is not text.');
+    } else if (isLeadInTooLong(leadIn)) {
+        warnings.push('Warning phrase cut to ' + MAX_LEAD_IN_CHARS + ' characters.');
+    }
+    const leadInAlone = eventData.leadInAlone ?? null;
+    if (leadInAlone !== null && typeof leadInAlone !== 'boolean') {
+        warnings.push('Ignored a lead-in only setting that is not true or false.');
+    }
+
     if (warnings.length > 0) console.warn('Event data warnings:', warnings);
 
     // Fill defaults
@@ -427,6 +438,9 @@ function validateAndComplete(eventData) {
         defaultMode,
         visualMode,
         briefing: eventData.briefing ?? null,
+        // null when default, so re-encoding adds nothing to the link.
+        leadIn: cleanLeadIn(leadIn),
+        leadInAlone: leadInAlone === true ? true : null,
     };
 }
 
@@ -477,6 +491,18 @@ function validateDraft(draft) {
     if (out.defaultMode != null && !PLAYBACK_MODES.includes(out.defaultMode)) {
         warnings.push('Ignored unknown playback mode.');
         out.defaultMode = 'cue';
+    }
+
+    if (out.leadIn != null && typeof out.leadIn !== 'string') {
+        warnings.push('Ignored a warning phrase that is not text.');
+        out.leadIn = '';
+    } else if (isLeadInTooLong(out.leadIn)) {
+        warnings.push('Warning phrase cut to ' + MAX_LEAD_IN_CHARS + ' characters.');
+        out.leadIn = cleanLeadIn(out.leadIn) || '';
+    }
+    if (out.leadInAlone != null && typeof out.leadInAlone !== 'boolean') {
+        warnings.push('Ignored a lead-in only setting that is not true or false.');
+        out.leadInAlone = false;
     }
 
     const actions = Array.isArray(out.actions) ? out.actions : [];
@@ -619,9 +645,10 @@ function parseTextFormat(text) {
         }
 
         // Try header: Key: Value (in 'header' or 'timeline' sections)
-        const headerMatch = line.match(/^(title|description|start|timezone|notifywindow|countdownwindow|countdown|haptic|repeatuntil|coda|repeat|mode)\s*:\s*(.+)$/i);
+        const headerMatch = line.match(/^(title|description|start|timezone|notifywindow|countdownwindow|countdown|haptic|repeatuntil|coda|repeat|mode|lead[- ]?in(?:[- ]?only)?)\s*:\s*(.+)$/i);
         if (headerMatch) {
-            headers[headerMatch[1].toLowerCase()] = headerMatch[2].trim();
+            // "Lead-in", "Lead in" and "Leadin" are one header.
+            headers[headerMatch[1].toLowerCase().replace(/[- ]/g, '')] = headerMatch[2].trim();
             continue;
         }
 
@@ -838,6 +865,24 @@ function parseTextFormat(text) {
         else warnings.push('Unknown Mode value: ' + headers.mode + ' (expected clip or cue)');
     }
 
+    // "Lead-in:" replaces the spoken "Get ready to"; "Lead-in only: yes"
+    // leaves the step's name out.
+    let leadIn;
+    if (headers.leadin) {
+        if (isLeadInTooLong(headers.leadin)) {
+            warnings.push('Lead-in cut to ' + MAX_LEAD_IN_CHARS + ' characters.');
+        }
+        leadIn = cleanLeadIn(headers.leadin) || undefined;
+    }
+    let leadInAlone;
+    if (headers.leadinonly) {
+        const lv = headers.leadinonly.toLowerCase();
+        if (lv === 'yes' || lv === 'true') leadInAlone = true;
+        else if (lv !== 'no' && lv !== 'false') {
+            warnings.push('Unknown Lead-in only value: ' + headers.leadinonly + ' (expected yes or no)');
+        }
+    }
+
     // Default timezone to browser's local timezone
     const timezone = zone || Intl.DateTimeFormat().resolvedOptions().timeZone;
 
@@ -901,6 +946,8 @@ function parseTextFormat(text) {
         repeatCount: repeatCount || undefined,
         codaGapSeconds,
         defaultMode,
+        leadIn,
+        leadInAlone,
         briefing: Object.keys(briefingData).length > 0 ? briefingData : null,
         // For the preview only: parseEventInput carries this past
         // validateAndComplete, so it never reaches drafts or shared codes.
