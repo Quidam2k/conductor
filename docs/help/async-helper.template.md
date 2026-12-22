@@ -25,10 +25,10 @@ Pick **one** of these. Any single one genuinely helps — you don't need to do b
 You record right inside the app — no separate software, no account. Do it on the phone or laptop you already have.
 
 1. Open the app: <https://quidam2k.github.io/conductor/> — check the build number at the bottom of the screen matches the newest one on [What’s new](https://quidam2k.github.io/conductor/changelog.html).
-2. Load an event to record for. Easiest: tap **Try the Demo** to load "The Stillness," or tap **Create New Event** and write a short script (4–8 cues).
-3. Go into the editor for that event. Next to each action you'll see a **🎤 Record** button.
-4. Tap **🎤 Record** on an action, say the cue clearly (a second or two — "freeze", "hold", "get ready"), and stop. Tap **✓ Use & Next** to keep it and move on.
-5. When you've recorded every cue, go to the **Review & Share** step and **export the recordings as a resource pack** — that gives you a single `.zip` file.
+2. Tap **Create New Event** and write a short script (4–8 cues). Fill in the title and start time, tap **Next: Timeline**, then **+ Add Action** for each cue. (The demo cannot be edited, so make your own.)
+3. Tap **🎤 Optional: record everything at once**.
+4. Tap **🎤 Record**, say the cue clearly (a second or two — "freeze", "hold"), and stop. Tap **✓ Use & Next** to keep it and move on.
+5. When you've recorded every cue, tap **Next: Review & Share**, then **Share Voice Pack** — that gives you a single `.zip` file.
 6. Rename the `.zip` to something we'll recognise (like `stillness-yourname.zip`) and send it to us (see below).
 
 **Recording tips:** somewhere quiet, normal speaking pace, keep each cue to one to three seconds (longer is fine for a *clip* step, where the phone plays the recording itself instead of prompting a person), and keep the volume even across cues. It plays through a phone speaker in a noisy crowd, so clear beats fancy.

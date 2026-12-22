@@ -26,7 +26,7 @@
             --bg-elevated: #1f1f42;
             --text: #e8e6e3;
             --text-secondary: rgba(232, 230, 227, 0.7);
-            --text-dim: rgba(232, 230, 227, 0.4);
+            --text-dim: rgba(232, 230, 227, 0.6);
             --accent-blue: #5ba3ff;
             --accent-green: #34d399;
             --accent-gold: #f0b429;
@@ -395,7 +395,7 @@
             <div class="step-number" aria-label="Step 4"></div>
             <div class="step-content">
                 <h3>Practice</h3>
-                <p>Tap <strong>Practice</strong> to run through the event solo at up to 5&times; speed. You'll hear every cue and feel every vibration, so you know exactly what to expect. This is a private rehearsal &mdash; the real event runs at the scheduled time. <strong>Go Live</strong> opens 20 minutes before the first cue (so your phone isn't left playing silence for hours); until then, Practice is always there.</p>
+                <p>Tap <strong>Start Practice</strong> to run through the event solo at up to 5&times; speed. You'll hear every cue and feel every vibration, so you know exactly what to expect. This is a private rehearsal &mdash; the real event runs at the scheduled time. <strong>Go Live</strong> opens 20 minutes before the first cue (so your phone isn't left playing silence for hours); until then, Practice is always there.</p>
             </div>
         </div>
         <div class="step">
@@ -429,6 +429,22 @@
             <p>Optional zip files with pre-recorded voice cues that keep playing with the phone locked in a pocket. Record cues in your own voice right in the editor and share them as a pack.</p>
         </div>
     </div>
+</section>
+
+<!-- ═══ How do I ═══ -->
+<section class="section" id="how-do-i" style="padding-top:0;">
+    <h2>How do I&hellip;?</h2>
+    <p style="max-width:620px; margin:0 auto; text-align:center; color:var(--text-secondary);">
+        Short answers in the guide:
+        <a href="GUIDE.html#how-do-i-make-an-event">make an event</a> &middot;
+        <a href="GUIDE.html#how-do-i-change-the-time">change the time</a> &middot;
+        <a href="GUIDE.html#how-do-i-send-it-to-someone-with-no-signal">send it with no signal</a> &middot;
+        <a href="GUIDE.html#how-do-i-move-it-from-my-computer-to-my-phone">computer to phone</a> &middot;
+        <a href="GUIDE.html#how-do-i-record-my-own-voice">record my voice</a> &middot;
+        <a href="GUIDE.html#what-if-my-phone-is-locked">locked phone</a> &middot;
+        <a href="GUIDE.html#why-is-there-no-sound">no sound</a> &middot;
+        <a href="GUIDE.html#how-do-i">all questions</a>
+    </p>
 </section>
 
 <!-- ═══ Built to Spread ═══ -->
@@ -581,10 +597,10 @@
     <span class="file">walk.wav</span></pre>
             </div>
             <p>
-                Record a clip for each step in your event and name it to match the action text.
+                Record a clip for each step that needs one. A step plays it only when the step names this pack and that clip: pick them in the editor, or write them in JSON.
                 For <strong>cues</strong> (beeps count a person in), keep the recording short &mdash; a spoken phrase of 1&ndash;3 seconds.
                 For <strong>clips</strong> (the phone itself plays the audio), any length works, and clips can overlap.
-                The app plays matching audio from your pack; anything without a match is read by the built-in robot voice.
+                A step with no recording is read by the built-in robot voice. (Easier: record inside the editor with <strong>&#127908; Record</strong>.)
             </p>
         </div>
 
@@ -592,10 +608,10 @@
             <h3>Sharing Your Event</h3>
             <p>Once you've created an event, the app offers several ways to share it:</p>
             <ul>
-                <li><strong>Link</strong> &mdash; Copy a URL and send it via text, email, or social media. Best for reaching people online.</li>
+                <li><strong>Link</strong> (<strong>Copy Shareable Link</strong>) &mdash; Copy a URL and send it via text, email, or social media. Best for reaching people online.</li>
                 <li><strong>QR Code</strong> &mdash; Show a scannable code on your screen. Best for sharing in person &mdash; no internet needed.</li>
-                <li><strong>File</strong> &mdash; Download a self-contained HTML file with the event baked in. Best for AirDrop, Quick Share, or messaging apps (not yet confirmed on every phone).</li>
-                <li><strong>Web Share</strong> &mdash; Use your phone's built-in share menu (Android and iOS). Best for quick sharing to any app.</li>
+                <li><strong>File</strong> (<strong>Share as File</strong>) &mdash; A self-contained HTML file with the event baked in. Best for AirDrop, Quick Share, or messaging apps (not yet confirmed on every phone).</li>
+                <li><strong>Share via...</strong> &mdash; Use your phone's built-in share menu, where the browser supports it. Best for quick sharing to any app.</li>
                 <li><strong>Beam</strong> &mdash; Play an animated QR code the other phone scans with <strong>Scan QR Code</strong>. Best for moving a desktop-built or oversized event to a phone with no network. See <a href="#desktop-to-phone">Desktop &rarr; phone</a>.</li>
             </ul>
         </div>
@@ -606,7 +622,7 @@
                 <li><strong>Cue</strong> &mdash; A step that prompts a <em>person</em>: countdown beeps, then a short spoken cue (and vibration) at the moment to act or speak. The default playback mode.</li>
                 <li><strong>Clip</strong> &mdash; A step where the <em>phone</em> is the performer: it plays a recording (a line, music, ambience) at its time, with no beeps or "get ready". Clips can be any length and can overlap. Events can mix cues and clips.</li>
                 <li><strong>Go Live</strong> &mdash; Running the event for real, on the clock. It opens 20 minutes before the first cue.</li>
-                <li><strong>Briefing</strong> &mdash; On-screen reference info shown during the event (e.g. "Exit via north gate" or "Rally at the fountain").</li>
+                <li><strong>Briefing</strong> &mdash; On-screen reference info shown before and during the event (e.g. "Exit via north gate" or "Rally at the fountain").</li>
                 <li><strong>Notice</strong> &mdash; A heads-up announcement that plays shortly before an action (e.g. "Get ready to wave left").</li>
                 <li><strong>Resource pack</strong> &mdash; An optional zip file with pre-recorded audio that replaces the built-in robot voice with real recordings &mdash; and keeps playing while the phone is locked.</li>
                 <li><strong>Practice Mode</strong> &mdash; A private rehearsal where you run through your event solo at your own speed (up to 5&times; faster) to hear every cue and feel every vibration before the real event.</li>
@@ -636,7 +652,7 @@
         &nbsp;&middot;&nbsp;
         <a href="index.html">Open the App</a>
         &nbsp;&middot;&nbsp;
-        <a href="GUIDE.html">Full Guide</a>
+        <a href="GUIDE.html" style="display:inline-block; min-height:24px; padding:4px 0; line-height:24px;">Full Guide</a>
         &nbsp;&middot;&nbsp;
         <a href="help.html" style="color:var(--accent-green);">Help from Anywhere</a>
         &nbsp;&middot;&nbsp;

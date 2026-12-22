@@ -82,7 +82,7 @@ function buildPage(entries, vocabulary = {}) {
         :root {
             --bg: #0f0f23; --bg-surface: #171733; --bg-elevated: #1f1f42;
             --text: #e8e6e3; --text-secondary: rgba(232, 230, 227, 0.7);
-            --text-dim: rgba(232, 230, 227, 0.4);
+            --text-dim: rgba(232, 230, 227, 0.6);
             --accent-blue: #5ba3ff; --accent-green: #34d399; --accent-gold: #f0b429;
             --accent-purple: #a78bfa; --accent-red: #ff4757;
         }
