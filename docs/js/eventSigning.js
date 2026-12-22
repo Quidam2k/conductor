@@ -368,3 +368,274 @@ async function openCode(text) {
     } catch (e) { /* openScript reports it */ }
     return several ? openSeveral(text) : openScript(text);
 }
+
+// ─── Events this copy of the app has joined ─────────────────────────────────
+//
+// localStorage, one JSON list, newest join first:
+//   {key, joinedAt, badge: [4 word numbers] | null,
+//    scripts: [{id, revision, signedAt, hash, endsAt}]}
+// The event's name is never kept. The name starts with "conductor", so Clear
+// This Phone removes it with the rest.
+
+const JOINED_STORAGE_KEY = 'conductor-joined-events';
+const MAX_JOINED_EVENTS = 20;
+const MAX_JOINED_SCRIPTS = 60;
+
+const HOUR_MS = 60 * MINUTE_MS;
+const DAY_MS = 24 * HOUR_MS;
+const FORGET_AFTER_END_MS = DAY_MS;
+const FORGET_LATEST_AFTER_END_MS = 7 * DAY_MS;
+/** The event's own end is a claim in the code; this is not. */
+const FORGET_AFTER_JOINING_MS = 60 * DAY_MS;
+
+/** When a joined event is forgotten: a day after it ends (or after joining, if
+ *  that was later), at most 7 days after the end and 60 after joining. */
+function forgetJoinedAt(event) {
+    const joinedAt = event.joinedAt;
+    const ends = event.scripts.map(s => s.endsAt).filter(Number.isFinite);
+    const end = ends.length ? Math.max(...ends) : joinedAt;
+    return Math.min(
+        Math.max(end, joinedAt) + FORGET_AFTER_END_MS,
+        end + FORGET_LATEST_AFTER_END_MS,
+        joinedAt + FORGET_AFTER_JOINING_MS
+    );
+}
+
+/** A stored entry with only known, well-formed fields, or null. */
+function readJoined(entry) {
+    if (!isRecord(entry) || !fromCodeText(entry.key, 65) || !Number.isFinite(entry.joinedAt)) return null;
+    const scripts = (Array.isArray(entry.scripts) ? entry.scripts : []).filter(s => isRecord(s) &&
+        SCRIPT_ID.test(s.id) && isWholeNumber(s.revision, MAX_REVISION) &&
+        Number.isFinite(s.signedAt) && typeof s.hash === 'string');
+    return { key: entry.key, joinedAt: entry.joinedAt, badge: isBadgeNumbers(entry.badge) ? entry.badge : null, scripts };
+}
+
+/** The signed scripts in an openCode result: itself, or the ones it holds. */
+function signedScriptsIn(opened) {
+    if (!opened || opened.state !== 'signed') return [];
+    return opened.kind === 'several' ? opened.scripts : [opened];
+}
+
+/** Add what a script shows to a joined event. A revision already on record
+ *  keeps its first text: a second text under the same number stays a conflict
+ *  however often it is opened. */
+function recordScript(event, script) {
+    const known = event.scripts.find(s => s.id === script.scriptId);
+    if (known && script.revision <= known.revision) return;
+    event.scripts = event.scripts.filter(s => s !== known);
+    event.scripts.push({
+        id: script.scriptId, revision: script.revision, signedAt: script.signedAt,
+        hash: script.hash, endsAt: script.endsAt,
+    });
+    event.scripts = event.scripts.slice(-MAX_JOINED_SCRIPTS);
+}
+
+/**
+ * The events this copy of the app has joined. Works without storage, or with
+ * storage that is full: it then remembers until the page closes.
+ * @param {Storage|null} [storage] - localStorage by default
+ */
+function createJoinedEvents(storage) {
+    if (storage === undefined) {
+        try { storage = localStorage; } catch (e) { storage = null; } // blocked by the browser
+    }
+    /** The list, when it could not be stored. */
+    let unsaved = null;
+
+    function read() {
+        if (unsaved) return unsaved;
+        try {
+            const list = JSON.parse(storage.getItem(JOINED_STORAGE_KEY));
+            return Array.isArray(list) ? list.map(readJoined).filter(Boolean) : [];
+        } catch (e) {
+            return [];
+        }
+    }
+
+    function write(events) {
+        const store = () => {
+            if (events.length) storage.setItem(JOINED_STORAGE_KEY, JSON.stringify(events));
+            else storage.removeItem(JOINED_STORAGE_KEY);
+        };
+        unsaved = null;
+        try { store(); } catch (e) {
+            // Full. The old list must not outlive a "forget", so clear it first.
+            try { storage.removeItem(JOINED_STORAGE_KEY); store(); } catch (e2) { unsaved = events; }
+        }
+    }
+
+    /** Joined events that are not yet due to be forgotten, newest join first. */
+    function list(now = Date.now()) {
+        return read().filter(e => forgetJoinedAt(e) > now);
+    }
+
+    /** Drop what is due. Call at launch. */
+    function purge(now = Date.now()) {
+        write(list(now));
+    }
+
+    /**
+     * Remember a signed script's event (or a whole signed event) as joined. Only
+     * for Go Live and an explicit "This is my event": never for opening a code.
+     * @param {Object} opened - openCode result
+     * @param {number[]|null} [badge] - badge.numbers, if worked out by now
+     * @returns {boolean} false when there is no signature to remember it by
+     */
+    function join(opened, badge = null, now = Date.now()) {
+        const scripts = signedScriptsIn(opened);
+        if (!scripts.length) return false;
+        const events = list(now);
+        const known = events.find(e => e.key === opened.key);
+        const event = known || { key: opened.key, badge: null, scripts: [] };
+        event.joinedAt = now;
+        if (isBadgeNumbers(badge)) event.badge = badge;
+        scripts.forEach(s => recordScript(event, s));
+        write([event, ...events.filter(e => e !== event)].slice(0, MAX_JOINED_EVENTS));
+        return true;
+    }
+
+    /** Change one joined event, if it is one. */
+    function update(key, change, now) {
+        const events = list(now);
+        const event = events.find(e => e.key === key);
+        if (!event) return;
+        change(event);
+        write(events);
+    }
+
+    /**
+     * Note newer copies of an event already joined, so an older one is
+     * recognised later. Joins nothing. Call after the status has been shown.
+     */
+    function noteSeen(opened, now = Date.now()) {
+        const scripts = signedScriptsIn(opened);
+        if (scripts.length) update(opened.key, event => scripts.forEach(s => recordScript(event, s)), now);
+    }
+
+    /** Add the badge once it is worked out; joining does not wait for it. */
+    function setBadge(key, badge, now = Date.now()) {
+        if (isBadgeNumbers(badge)) update(key, event => { event.badge = badge; }, now);
+    }
+
+    function forget(key) {
+        write(read().filter(e => e.key !== key));
+    }
+
+    /**
+     * "I joined the wrong one": forget the event the warning named and join
+     * this one instead.
+     * @param {Object} opened - openCode result, state 'signed'
+     * @param {string} wrongKey - facts.joined.key from the warning on screen
+     * @returns {boolean} false, with nothing forgotten, when `opened` is not signed
+     */
+    function switchTo(opened, wrongKey, badge = null, now = Date.now()) {
+        if (!signedScriptsIn(opened).length) return false;
+        if (wrongKey !== opened.key) forget(wrongKey);
+        return join(opened, badge, now);
+    }
+
+    return { list, purge, join, noteSeen, setBadge, forget, switchTo };
+}
+
+/** Four word numbers, 0 to 1023 each. */
+function isBadgeNumbers(v) {
+    return Array.isArray(v) && v.length === 4 && v.every(n => Number.isInteger(n) && n >= 0 && n < 1024);
+}
+
+// ─── What to tell the person ────────────────────────────────────────────────
+
+/**
+ * Every status, in plain words: one sentence to say first, then the details,
+ * and whether going live needs a second, explicit press. Nothing from the code
+ * itself may ever go in here, and nothing that promises good intent.
+ */
+const CODE_STATUS = {
+    'first-seen': { secondTap: false,
+        line: 'Signed. New to this copy of the app.',
+        detail: 'Check all four badge words against what the organizer announced. Don\'t go by a badge printed next to the code.' },
+    'same-event': { secondTap: false,
+        line: 'Signed by the same event you joined.',
+        detail: 'It was signed with the same key as the event you joined on this phone.' },
+    'other-event': { secondTap: true,
+        line: 'NOT from the event you joined.',
+        detail: 'It is signed, but with a different key. Compare both badges with the one your organizer announced. If the one you joined was the wrong one, you can switch.' },
+    'unsigned-first': { secondTap: false,
+        line: 'Not signed: this code can\'t show who made it.',
+        detail: 'If your organizer announced a badge, this copy can\'t show it came from your organizer. Ask for one with the badge.' },
+    'unsigned-after-joined': { secondTap: true,
+        line: 'Not signed. It does not carry your event\'s badge.',
+        detail: 'This copy can\'t show it came from your organizer. Ask for one with the badge.' },
+    'changed': { secondTap: true,
+        line: 'Changed after it was signed.',
+        detail: 'The words and the signature do not match, so there is no badge to show. Ask your organizer for a new copy.' },
+    'uncheckable': { secondTap: false,
+        line: 'This page can\'t check signatures.',
+        detail: 'This code carries a signature, but this browser or page has no way to check it, so there is no badge to show.' },
+    'older-copy': { secondTap: true,
+        line: 'Older copy. This phone has seen a newer one.',
+        detail: 'Both were signed by the event you joined. Ask for the newest copy.' },
+    'same-revision-different-text': { secondTap: true,
+        line: 'Two different copies have the same version number.',
+        detail: 'Both were signed by the event you joined, and this is not the one this phone saw first. Ask your organizer which one to use.' },
+    'mixed': { secondTap: true,
+        line: 'The scripts in this code do not all carry one badge.',
+        detail: 'Each script is checked on its own. Look at the one you pick.' },
+};
+
+/** "This copy holds 3 scripts; there may be others." */
+function severalScriptsNote(count) {
+    return 'This copy holds ' + countOfScripts(count) + '; there may be others.';
+}
+
+/**
+ * Work out what to say about an opened code, given what this copy of the app
+ * remembers. Changes nothing.
+ *
+ * @param {Object} opened - openCode result. For a code with several scripts,
+ *   ask again for the script the person picks: only that has a revision.
+ * @param {Array} joinedEvents - createJoinedEvents().list()
+ * @returns {{code: string, line: string, detail: string, needsSecondTap: boolean, facts: Object}}
+ *   facts, null where there is nothing proved to show:
+ *     key, name     for this code's badge: await getBadge(name, key)
+ *     signedAt      ms, by the organizer's clock; show it, never compare it
+ *     revision
+ *     joined        {key, badge, signedAt, revision} the joined event to set
+ *                   beside this code; signedAt and revision are of the copy of
+ *                   this script seen before, null when it is a new script
+ *     joinedCount   how many events are joined
+ */
+function codeStatus(opened, joinedEvents) {
+    const events = Array.isArray(joinedEvents) ? joinedEvents : [];
+    const state = opened ? opened.state : 'changed';
+    const signed = state === 'signed';
+    const match = signed ? events.find(e => e.key === opened.key) : null;
+    const beside = match || events[0] || null;
+    const seen = match && match.scripts.find(s => s.id === opened.scriptId);
+
+    let code;
+    if (state === 'unsigned') code = events.length ? 'unsigned-after-joined' : 'unsigned-first';
+    else if (state === 'uncheckable' || state === 'mixed') code = state;
+    else if (!signed) code = 'changed'; // and anything unknown
+    else if (!match) code = events.length ? 'other-event' : 'first-seen';
+    else if (seen && opened.revision < seen.revision) code = 'older-copy';
+    else if (seen && opened.revision === seen.revision && opened.hash !== seen.hash) code = 'same-revision-different-text';
+    else code = 'same-event';
+
+    const { line, detail, secondTap } = CODE_STATUS[code];
+    return {
+        code, line, detail,
+        // A page that cannot check cannot tell this from another event's code.
+        needsSecondTap: secondTap || (code === 'uncheckable' && events.length > 0),
+        facts: {
+            key: signed ? opened.key : null,
+            name: signed ? opened.name : null,
+            signedAt: signed ? opened.signedAt ?? null : null,
+            revision: signed ? opened.revision ?? null : null,
+            joined: beside && {
+                key: beside.key, badge: beside.badge,
+                signedAt: seen ? seen.signedAt : null, revision: seen ? seen.revision : null,
+            },
+            joinedCount: events.length,
+        },
+    };
+}
