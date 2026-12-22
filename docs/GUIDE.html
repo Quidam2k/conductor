@@ -26,7 +26,7 @@
             --bg-elevated: #1f1f42;
             --text: #e8e6e3;
             --text-secondary: rgba(232, 230, 227, 0.7);
-            --text-dim: rgba(232, 230, 227, 0.4);
+            --text-dim: rgba(232, 230, 227, 0.6);
             --accent-blue: #5ba3ff;
             --accent-green: #34d399;
             --accent-gold: #f0b429;
@@ -229,77 +229,164 @@
 <main>
 
     <section>
-        <h2 id="quick-start">Quick Start (5 Steps)</h2>
-
-        <h3>Step 1: Get the App</h3>
-        <p>You have two options:</p>
+        <h2 id="how-do-i">How do I…?</h2>
+        <p>Short answers. Button names are written exactly as they appear in the app.</p>
+        <p><strong>If you are running an event:</strong> <a href="#how-do-i-make-an-event">make one</a> · <a href="#how-do-i-change-the-time">change the time</a> · <a href="#how-do-i-send-it-to-people">send it</a> · <a href="#how-do-i-send-it-to-someone-with-no-signal">no signal</a> · <a href="#how-do-i-move-it-from-my-computer-to-my-phone">computer to phone</a> · <a href="#how-do-i-record-my-own-voice">record my voice</a> · <a href="#how-do-i-use-someone-elses-voice-or-a-sound-effect">other voices and sounds</a> · <a href="#how-do-i-make-it-repeat">repeat it</a> · <a href="#how-do-i-make-a-speaker-play-clips-while-people-act">speaker plays clips</a> · <a href="#how-do-i-put-a-password-on-it">password</a> · <a href="#is-my-event-private">privacy</a></p>
+        <p><strong>If you are joining one:</strong> <a href="#how-do-i-join-an-event">join</a> · <a href="#how-do-i-put-conductor-on-my-home-screen">Home Screen</a> · <a href="#how-do-i-rehearse">rehearse</a> · <a href="#what-if-i-arrive-late">arrive late</a> · <a href="#what-if-my-phone-is-locked">locked phone</a> · <a href="#why-is-there-no-sound">no sound</a> · <a href="#how-do-i-make-the-text-bigger">small text</a></p>
+        <h3 id="how-do-i-make-an-event">How do I make an event?</h3>
+        <p>Tap <strong>Create New Event</strong> on the home screen.</p>
+        <ol>
+<li>Fill in <strong>Event Title</strong> and <strong>Start Date &amp; Time</strong>. Tap <strong>Next: Timeline</strong>.</li>
+<li>Tap <strong>+ Add Action</strong>. Set the time, type the words, tap <strong>Save</strong>. Do this for each step.</li>
+<li>Tap <strong>Next: Review &amp; Share</strong>.</li>
+</ol>
+        <p>More in <a href="#creating-events">Creating Events</a>.</p>
+        <h3 id="how-do-i-change-the-time">How do I change the time?</h3>
+        <p>On the device where you made it, find it under <strong>My Drafts</strong> on the home screen and tap <strong>Load</strong>. Change <strong>Start Date &amp; Time</strong>, tap <strong>Next: Timeline</strong>, then <strong>Next: Review &amp; Share</strong>.</p>
+        <p>Then <strong>send it again</strong>. A link or code you already sent keeps the old time.</p>
+        <p>You cannot edit an event someone else sent you. Ask them for a new one. If they sent it as a text file, you can change its <code>Start:</code> line and load it again.</p>
+        <h3 id="how-do-i-send-it-to-people">How do I send it to people?</h3>
+        <p>On the <strong>Review &amp; Share</strong> screen:</p>
         <ul>
-            <li><strong>Use it online</strong> — Open <a href="https://quidam2k.github.io/conductor/">quidam2k.github.io/conductor/</a> in your phone's browser.</li>
-            <li><strong>Download it</strong> — Save <code>conductor.html</code> to your device. It works offline, straight from your files.</li>
-        </ul>
-        <p>Either way, you get the same app. The download is nice because it works without internet forever.</p>
-
-        <h3>Step 2: Try the Demo</h3>
-        <p>When you open the app, you'll see a green <strong>Try the Demo</strong> button near the top. Tap it to load a pre-built sample called "The Stillness." It works immediately — no downloads needed. The beep countdowns keep sounding even with the phone locked in your pocket.</p>
-
-        <h3>Step 3: Preview and Practice</h3>
-        <p>After loading the demo, you'll see a preview screen showing:</p>
+<li><strong>Share QR Code</strong> — people nearby scan it.</li>
+<li><strong>Copy Shareable Link</strong> — paste it into a message.</li>
+<li><strong>Copy Event Code</strong> — the same event as a string starting <code>v1</code>.</li>
+<li><strong>Share via...</strong> — your phone's share menu (only shown where the browser supports it).</li>
+<li><strong>Share as File</strong> — one HTML file with the app and the event inside. Opening such files is not yet confirmed on every phone.</li>
+</ul>
+        <p>The event preview screen also has <strong>Share QR Code</strong>, so participants can pass it on.</p>
+        <h3 id="how-do-i-send-it-to-someone-with-no-signal">How do I send it to someone with no signal?</h3>
         <ul>
-            <li>The event title and description</li>
-            <li>A list of all the timed cues</li>
-            <li>When the event is scheduled to start</li>
-        </ul>
-        <p>Tap <strong>Start Practice</strong> to run through the event at your own pace. Use the speed slider to go faster (up to 5×). Your phone will speak each cue out loud at the right time.</p>
-
-        <h3>Step 4: Import a Resource Pack (Optional)</h3>
-        <p>In a real event, phones are locked and pocketed. Typed cues are read by the app's built-in robot voice, which is baked into the same pocket track as beeps and recordings. It's built to be understood, not to sound natural, so a pack of real recordings sounds much better.</p>
-        <p>A <strong>resource pack</strong> is a zip file with pre-recorded voice cues that replace the built-in robot voice with real recordings. See the <a href="#importing-a-resource-pack">Importing a Resource Pack</a> section below.</p>
-
-        <h3>Step 5: Share with Others</h3>
-        <p>From the preview screen, tap <strong>Share QR Code</strong>. The share screen gives you several options:</p>
+<li><strong>They already have Conductor open on their phone:</strong> tap <strong>Share QR Code</strong>. They tap <strong>Scan QR Code</strong> inside Conductor and point the camera at your screen. No internet is needed. If the event is too big for one QR code, tap <strong>Beam to a phone</strong>.</li>
+<li><strong>They have never opened Conductor:</strong> they need the app first. <strong>Share This App</strong> (home screen) or <strong>Share as File</strong> sends it as a file, but that is not yet confirmed on every phone.</li>
+</ul>
+        <p>Best plan: ask everyone to open Conductor and load the event while they still have signal.</p>
+        <h3 id="how-do-i-move-it-from-my-computer-to-my-phone">How do I move it from my computer to my phone?</h3>
+        <ol>
+<li>On the computer, open the event and tap <strong>Share QR Code</strong>.</li>
+<li>On the phone, open Conductor and tap <strong>Scan QR Code</strong>.</li>
+<li>Point the phone at the computer screen.</li>
+</ol>
+        <p>For big events, tap <strong>Beam to a phone</strong> on the computer. It plays a moving QR code. Hold the phone steady until the progress bar fills.</p>
+        <p>This moves the event, not your draft. Keep editing on the computer. Recordings move separately: see the next answer.</p>
+        <h3 id="how-do-i-record-my-own-voice">How do I record my own voice?</h3>
+        <ol>
+<li>In the editor's timeline, tap <strong>+ Add Action</strong> (or the pencil on a step).</li>
+<li>Tap <strong>🎤 Record</strong>, speak, tap <strong>⏹ Stop</strong>.</li>
+<li>Tap <strong>✓ Use This Recording</strong>, then <strong>Save</strong>.</li>
+</ol>
+        <p>To do them all in one go, tap <strong>🎤 Optional: record everything at once</strong>.</p>
+        <p><strong>Your recordings do not travel inside the link, code or QR code.</strong> On <strong>Review &amp; Share</strong>, tap <strong>Share Voice Pack</strong> (or <strong>Beam via QR to a Nearby Phone</strong>) and send that to everyone too. They add it with <strong>Manage Packs</strong> → <strong>Import Pack (.zip)</strong>, or receive the beam with <strong>Scan QR Code</strong>. A password on the event does not protect the voice pack.</p>
+        <h3 id="how-do-i-use-someone-elses-voice-or-a-sound-effect">How do I use someone else's voice or a sound effect?</h3>
+        <p>Voices are real recordings: yours or another person's. Sounds are audio files.</p>
         <ul>
-            <li><strong>Copy Link</strong> — Copies a URL to your clipboard. Send it via text, email, whatever.</li>
-            <li><strong>QR Code</strong> — Shows a scannable code on your screen. Others point their camera at it.</li>
-            <li><strong>Share File</strong> — Sends a self-contained HTML file that has both the app and the event baked in.</li>
-            <li><strong>Beam to a phone</strong> — Plays an <em>animated</em> QR code the other phone scans with its <strong>Scan QR Code</strong> button. Works even for events too big to fit in a single QR, and needs no network.</li>
-        </ul>
-        <p>The person who receives your link just taps it and they're in. No install, no signup.</p>
+<li><strong>Another person's voice:</strong> they record in Conductor and send you their voice pack. Import it. In the step's <strong>Resource Pack</strong> list pick their pack, then pick the recording.</li>
+<li><strong>A sound effect or music:</strong> the editor cannot upload a single audio file. Put the file in a <a href="#creating-packs-from-scratch">resource pack</a>, import the pack, and pick it on the step. Set the step's <strong>Playback mode</strong> to <strong>Clip</strong>.</li>
+</ul>
+        <p>Everyone who should hear it needs the same pack. A phone without it has the built-in robot voice read the step's words instead.</p>
+        <h3 id="how-do-i-make-it-repeat">How do I make it repeat?</h3>
+        <p>In step 1 of the editor, tick <strong>Repeat the sequence</strong>. Choose <strong>until a set time</strong> or <strong>a set number of times</strong>, and the <strong>Rest between repeats</strong>. See <a href="#repeating-an-event">Repeating an Event</a>.</p>
+        <h3 id="how-do-i-make-a-speaker-play-clips-while-people-act">How do I make a speaker play clips while people act?</h3>
+        <p>Make two events with the same start time:</p>
+        <ul>
+<li>One for the phone on the speaker, with <strong>Playback mode</strong> set to <strong>Clip</strong> and a recording on every step.</li>
+<li>One for the people, with <strong>Playback mode</strong> set to <strong>Cue</strong>.</li>
+</ul>
+        <p>Send each to the right phones. If you want every phone to play a clip at some step, set just that step to <strong>Clip</strong> in one shared event.</p>
+        <h3 id="how-do-i-put-a-password-on-it">How do I put a password on it?</h3>
+        <p>On <strong>Review &amp; Share</strong>, tick <strong>Password protect</strong> and type the password twice. Then share as usual. Tell people the password separately. Use 8 characters or more: anyone who has the link can try guesses. People need a current copy of Conductor to open it.</p>
+        <h3 id="is-my-event-private">Is my event private?</h3>
+        <p>Conductor does not send your event to a server, and there are no accounts or tracking. But <strong>anyone who gets the link, code or QR code can open the event</strong>, unless you put a password on it. That includes any meeting place written in it. It is only as private as the way you send it.</p>
+        <h3 id="how-do-i-join-an-event">How do I join an event?</h3>
+        <p>See <a href="#joining-an-event">Joining an Event</a>. In short: tap the link, or open Conductor and tap <strong>Scan QR Code</strong>, or paste the code and tap <strong>Load Event</strong>.</p>
+        <h3 id="how-do-i-put-conductor-on-my-home-screen">How do I put Conductor on my Home Screen?</h3>
+        <ul>
+<li><strong>iPhone:</strong> open it in Safari, tap <strong>Share</strong>, then <strong>Add to Home Screen</strong>.</li>
+<li><strong>Android:</strong> open the browser menu, then <strong>Add to Home screen</strong> or <strong>Install app</strong>.</li>
+</ul>
+        <p>Open it from the new icon once while you have signal. On iPhone the icon keeps its own data, separate from Safari, so import voice packs there too. A tapped link opens in Safari, not in the icon, so in the icon use <strong>Scan QR Code</strong> or paste the code.</p>
+        <h3 id="how-do-i-rehearse">How do I rehearse?</h3>
+        <p>Open the event and tap <strong>Start Practice (rehearse now)</strong>. The <strong>Speed</strong> slider goes up to 5×. Tap <strong>Stop</strong> when you are done. Practice works at any time.</p>
+        <h3 id="what-if-i-arrive-late">What if I arrive late?</h3>
+        <p>Load the event and tap <strong>Go Live (real event time)</strong>. If it is still running you join part way, and the app says how many cues have passed. A repeating event carries on with the next round. If the event has already run, <strong>Start Practice</strong> still plays it through. For an old event, Go Live may offer to restart it on your phone only.</p>
+        <h3 id="what-if-my-phone-is-locked">What if my phone is locked?</h3>
+        <p>Tap <strong>Go Live</strong>, read the <strong>Session Ready?</strong> list, tap <strong>Enter Live</strong>, and only then lock the phone. If the list says <strong>Keep screen on</strong>, do that. Events that need more than 60 minutes of audio cannot play while locked. Locked-phone audio was tested on iPhone with iOS 18 only. See <a href="#phone-in-your-pocket">Phone in Your Pocket</a>.</p>
+        <h3 id="why-is-there-no-sound">Why is there no sound?</h3>
+        <ul>
+<li>Turn up the <strong>media</strong> volume.</li>
+<li>On the Practice or Live screen, check the speaker button is not muted.</li>
+<li>Run <strong>Start Practice</strong> first so you hear it before the real event.</li>
+<li>If it says <strong>Track paused. Tap to resume.</strong>, tap it.</li>
+<li>Still nothing? Tap <strong>Sound not working? Check your phone</strong> on the home screen.</li>
+</ul>
+        <h3 id="do-i-need-internet-during-the-event">Do I need internet during the event?</h3>
+        <p>No, as long as you opened Conductor and loaded the event beforehand.</p>
+        <h3 id="why-doesnt-my-iphone-vibrate">Why doesn't my iPhone vibrate?</h3>
+        <p>iPhones do not allow vibration from web apps. Vibration works on Android. Sound, timing and pictures work on both.</p>
+        <h3 id="how-do-i-make-the-text-bigger">How do I make the text bigger?</h3>
+        <p>Use <strong>Text size</strong> on the home, Preview, Practice or Live screen.</p>
     </section>
 
-    <hr>
+    <section>
+        <h2 id="quick-start">Quick Start (5 Steps)</h2>
+        <h3 id="step-1-get-the-app">Step 1: Get the App</h3>
+        <p>You have two options:</p>
+        <ul>
+<li><strong>Use it online</strong> — Open <a href="https://quidam2k.github.io/conductor/">quidam2k.github.io/conductor/</a> in your phone's browser</li>
+<li><strong>Download it</strong> — Save <code>conductor.html</code> to your device. It works offline, straight from your files</li>
+</ul>
+        <p>Either way, you get the same app. The download is nice because it works without internet forever.</p>
+        <h3 id="step-2-try-the-demo">Step 2: Try the Demo</h3>
+        <p>When you open the app, you'll see a green <strong>Try the Demo</strong> button near the top. Tap it to load a pre-built sample called "The Stillness." It works immediately — no downloads or resource pack needed.</p>
+        <h3 id="step-3-preview-and-practice">Step 3: Preview and Practice</h3>
+        <p>After loading the demo, you'll see a preview screen showing:</p>
+        <ul>
+<li>The event title and description</li>
+<li>A list of all the timed cues</li>
+<li>When the event is scheduled to start</li>
+</ul>
+        <p>Tap <strong>Start Practice (rehearse now)</strong> to run through the event at your own pace. Use the speed slider to go faster (up to 5×). You hear each cue at the right time.</p>
+        <h3 id="step-4-import-a-resource-pack-optional">Step 4: Import a Resource Pack (Optional)</h3>
+        <p>The app reads typed cues with a built-in robot voice by default. It's built to be understood, not to sound natural, so it sounds robotic.</p>
+        <p>For better audio, import a <strong>resource pack</strong> — a zip file with pre-recorded voice cues. See the <a href="#importing-a-resource-pack">Importing a Resource Pack</a> section below.</p>
+        <h3 id="step-5-share-with-others">Step 5: Share with Others</h3>
+        <p>From the preview screen, tap <strong>Share QR Code</strong>. It shows a code others can scan, plus these buttons:</p>
+        <ul>
+<li><strong>Copy Link</strong> — copies the link so you can paste it into a message</li>
+<li><strong>Share via...</strong> — your phone's share menu</li>
+<li><strong>Share File</strong> — sends one HTML file with both the app and the event inside</li>
+<li><strong>Beam to a phone (animated QR)</strong> — plays a moving QR code the other phone scans with its <strong>Scan QR Code</strong> button. Works even for events too big for a single QR code, and needs no network — see <a href="#desktop-to-phone">The Desktop → Phone Workflow</a> below</li>
+</ul>
+        <p>Some buttons only show where the browser supports them.</p>
+        <p>The person who receives your link just taps it and they're in. No install, no signup.</p>
+    </section>
 
     <section>
         <h2 id="joining-an-event">Joining an Event (for Participants)</h2>
         <p>Someone shared an event with you? Here's how to get in — pick whichever matches how they sent it:</p>
         <ul>
-            <li><strong>They texted or messaged you a link</strong> — Just tap it. The app opens with the event already loaded. If you don't have the app cached yet, the link opens the online version; it works the same.</li>
-            <li><strong>They're showing a QR code on their screen</strong> — Open Conductor, tap <strong>Scan QR Code</strong>, and point your camera at their screen. You'll drop straight into the event preview.</li>
-            <li><strong>They're showing an <em>animated</em> QR code (a "beam")</strong> — Same thing: tap <strong>Scan QR Code</strong> and hold your camera on their screen. Keep it steady — the code cycles through frames and a progress bar fills as it receives. When it finishes you're in.</li>
-            <li><strong>They sent you a file</strong> (AirDrop / Quick Share / a <code>conductor.html</code>) — Open it. If it's a bundled file, it <em>is</em> the app with the event baked in. (Not yet confirmed on iPhone. If a file doesn't open, ask for the link or QR code instead, and tell us.)</li>
-            <li><strong>You have an event code</strong> (a <code>v1_…</code> string) — Open Conductor and paste it into the "Got an event code?" box on the home screen.</li>
-        </ul>
+<li><strong>They texted or messaged you a link</strong> — Just tap it. The app opens with the event already loaded. If you don't have the app cached yet, the link opens the online version; it works the same.</li>
+<li><strong>They're showing a QR code on their screen</strong> — Open Conductor, tap <strong>Scan QR Code</strong>, and point your camera at their screen. You'll drop straight into the event preview.</li>
+<li><strong>They're showing an <em>animated</em> QR code (a "beam")</strong> — Same thing: tap <strong>Scan QR Code</strong> and hold your camera on their screen. Keep it steady — the code cycles through frames and a progress bar fills as it receives. When it finishes you're in. (This is how larger events and resource packs transfer with no network.)</li>
+<li><strong>They sent you a file</strong> (AirDrop / Quick Share / a <code>conductor.html</code>) — Open it. If it's a bundled file, it <em>is</em> the app with the event baked in. (Not yet confirmed on iPhone. If a file doesn't open, ask for the link or QR code instead, and tell us.)</li>
+<li><strong>You have an event code</strong> (a string starting <code>v1</code>) — Open Conductor, paste it into the box that says "Paste an event code or event text here...", and tap <strong>Load Event</strong>. Paste the code only, not a whole link. If all you have is a link, tap it, or copy just the part after the <code>#</code>.</li>
+</ul>
         <p>Once you're in, tap <strong>Start Practice</strong> to rehearse, then tap <strong>Go Live</strong> when the real event is close — Live opens 20 minutes before the first cue (see <a href="#going-live">Going Live</a>). If the event is password-protected, you'll be asked for the password the organizer gave you.</p>
     </section>
-
-    <hr>
 
     <section>
         <h2 id="desktop-to-phone">The Desktop → Phone Workflow</h2>
         <p>The most comfortable way to <em>build</em> an event is on a desktop or laptop — a real keyboard and mouse make writing the timeline fast. But you'll <em>run</em> it from your phone. Here's the bridge, and it needs no cables, accounts, or even a network at the phone:</p>
         <ol>
-            <li><strong>Build it on the desktop.</strong> Open Conductor in a desktop browser and create your event with the built-in editor (or paste a text/JSON script).</li>
-            <li><strong>Open Share.</strong> From the preview, tap <strong>Share QR Code</strong>.</li>
-            <li><strong>Beam it.</strong> Tap <strong>Beam to a phone</strong>. The desktop screen shows an animated QR code — a rotating sequence of frames that carries the whole event, even one too large for a single static QR.</li>
-            <li><strong>Scan on the phone.</strong> On the phone, open Conductor and tap <strong>Scan QR Code</strong>. Hold the camera up to the desktop screen and keep it steady. A progress bar fills as frames arrive.</li>
-            <li><strong>You're in.</strong> When the transfer completes, the phone jumps straight to the event preview. Practice, then go live from the phone (Live opens 20 minutes before the first cue).</li>
-        </ol>
+<li><strong>Build it on the desktop.</strong> Open Conductor in a desktop browser and create your event with the built-in editor (or paste a text/JSON script).</li>
+<li><strong>Open Share.</strong> On <strong>Review &amp; Share</strong> or the preview, tap <strong>Share QR Code</strong>.</li>
+<li><strong>Beam it.</strong> Tap <strong>Beam to a phone</strong>. The desktop screen shows an animated QR code — a rotating sequence of frames that carries the whole event, even one too large for a single static QR.</li>
+<li><strong>Scan on the phone.</strong> On the phone, open Conductor and tap <strong>Scan QR Code</strong>. Hold the camera up to the desktop screen and keep it steady. A progress bar fills as frames arrive.</li>
+<li><strong>You're in.</strong> When the transfer completes, the phone jumps straight to the event preview. Practice, then go live from the phone (Live opens 20 minutes before the first cue).</li>
+</ol>
         <p>This is the same animated-QR "beam" used for resource packs — it now carries events too. Nothing leaves the two devices: no server, no upload, no link to intercept. It's ideal when you've drafted something big at a desk and just want it on the phone you'll actually carry.</p>
-        <blockquote>
-            <strong>Tip:</strong> For small events, the plain static <strong>QR Code</strong> or <strong>Copy Link</strong> is quicker. Reach for <strong>Beam</strong> when the event is large, when you want a purely device-to-device handoff, or when there's no network to paste a link into.
-        </blockquote>
+        <blockquote><strong>Tip:</strong> For small events, the plain static <strong>QR Code</strong> or <strong>Copy Link</strong> is quicker. Reach for <strong>Beam</strong> when the event is large, when you want a purely device-to-device handoff, or when there's no network to paste a link into.</blockquote>
     </section>
-
-    <hr>
 
     <section>
         <h2 id="text-size">Making the Text Bigger</h2>
@@ -307,80 +394,66 @@
         <p>Your choice is remembered on that device and applies everywhere in the app until you change it. The principle: it shouldn't matter how old your eyes are — you can still use it.</p>
     </section>
 
-    <hr>
-
     <section>
         <h2 id="importing-a-resource-pack">Importing a Resource Pack</h2>
-        <p>Resource packs are real voice recordings that keep playing when the phone is locked in your pocket. They're optional — everything works without them — but they sound much better. You can record cues in your own voice right in the editor and share them as a pack.</p>
-
-        <h3>Record Your Own Voice Cues</h3>
-        <p>While editing an event, pick <strong>My Voice</strong> as the pack and use the 🎤 Record button next to each action to capture your own voice cue — or record them all in one pass, starting with the "Get ready to…" prep lead. The editor stores your recordings locally, and on the Review &amp; Share step, you can export them as a standard resource pack and share it with your participants.</p>
-
-        <h3>What You Need</h3>
+        <p>Resource packs replace the built-in robot voice with real voice recordings. They're optional — everything works without them — but they sound much better.</p>
+        <h3 id="what-you-need">What You Need</h3>
         <p>A resource pack is a <code>.zip</code> file containing audio files and a <code>manifest.json</code> that tells the app what's inside.</p>
-
-        <h3>How to Import</h3>
+        <h3 id="how-to-import">How to Import</h3>
         <ol>
-            <li>Open Conductor in your browser.</li>
-            <li>On the main screen, tap <strong>Import Resource Pack</strong> (or <strong>Manage Packs</strong> &rarr; <strong>Import Pack</strong>).</li>
-            <li>Pick your <code>.zip</code> file from your device.</li>
-            <li>The app reads the zip, checks its contents, and shows you what it found.</li>
-        </ol>
-
-        <h3>What to Expect</h3>
+<li>Open Conductor in your browser</li>
+<li>On the main screen, tap <strong>Import Resource Pack</strong>, or tap <strong>Manage Packs</strong> and then <strong>Import Pack (.zip)</strong></li>
+<li>Pick your <code>.zip</code> file from your device</li>
+<li>The app reads the zip, checks its contents, and shows you what it found</li>
+</ol>
+        <p>For the demo events, the preview screen may also offer an <strong>Install voices</strong> button.</p>
+        <h3 id="what-to-expect">What to Expect</h3>
         <p>After a successful import, you'll see:</p>
         <ul>
-            <li>The pack name and description</li>
-            <li>How many audio cues it contains</li>
-            <li>If it includes any bundled events (demo scripts)</li>
-            <li>A validation report showing which cues are covered</li>
-        </ul>
-        <p>From now on, whenever the app needs to speak a cue that matches one in your resource pack, it plays the recorded audio. Anything without a matching file is read by the built-in robot voice.</p>
-
-        <h3>The Demo Packs</h3>
-        <p>Each demo event has its own small voice pack — roughly 100&ndash;350&nbsp;KB, so it downloads in seconds even on weak signal and is small enough to beam phone-to-phone via QR. Each pack bundles one event script plus every voice cue that event uses (and the shared "Get ready to…" prep lead). Grab the one for the event you're running:</p>
+<li>The pack name and description</li>
+<li>How many audio cues it contains</li>
+<li>If it includes any bundled events (demo scripts)</li>
+<li>A validation report showing which cues are covered</li>
+</ul>
+        <p>A step plays a recording only when it names that pack and that cue. The demo events already do. In your own events, pick them in the editor (<strong>Resource Pack</strong>, then the cue) or write them in JSON. Importing a pack does not change typed text by itself. If a named recording is missing, the robot voice reads the step's words.</p>
+        <h3 id="the-demo-packs">The Demo Packs</h3>
+        <p>Each demo event has its own small voice pack — roughly 100–350 KB, so it downloads in seconds even on weak signal and is small enough to beam phone-to-phone via QR. Each pack bundles one event script plus every voice cue that event uses (and the shared "Get ready to…" prep lead):</p>
         <ul>
-            <li><a href="packs/demo-the-stillness.zip">The Stillness</a> — freeze mob: sudden collective stillness, no props</li>
-            <li><a href="packs/demo-the-bloom.zip">The Bloom</a> — umbrella performance: raise, open, sway, light, close</li>
-            <li><a href="packs/demo-lights-out.zip">Lights Out</a> — phone flashlights in the dark, evening event</li>
-            <li><a href="packs/demo-the-signal.zip">The Signal</a> — sign reveal: step forward, raise, flip, hold</li>
-            <li><a href="packs/demo-the-stand.zip">The Stand</a> — stationary umbrella formation (pairs with The Walk)</li>
-            <li><a href="packs/demo-the-walk.zip">The Walk</a> — movement with lights through the formation (pairs with The Stand)</li>
-            <li><a href="packs/demo-the-murmur.zip">The Murmur</a> — synchronized sound and movement, eerie and theatrical</li>
-            <li><a href="packs/demo-the-cascade.zip">The Cascade</a> — rapid-fire cue bursts in a one-minute run</li>
-        </ul>
+<li><a href="packs/demo-the-stillness.zip">The Stillness</a> — freeze mob: sudden collective stillness, no props</li>
+<li><a href="packs/demo-the-bloom.zip">The Bloom</a> — umbrella performance: raise, open, sway, light, close</li>
+<li><a href="packs/demo-lights-out.zip">Lights Out</a> — phone flashlights in the dark, evening event</li>
+<li><a href="packs/demo-the-signal.zip">The Signal</a> — sign reveal: step forward, raise, flip, hold</li>
+<li><a href="packs/demo-the-stand.zip">The Stand</a> — stationary umbrella formation (pairs with The Walk)</li>
+<li><a href="packs/demo-the-walk.zip">The Walk</a> — movement with lights through the formation (pairs with The Stand)</li>
+<li><a href="packs/demo-the-murmur.zip">The Murmur</a> — synchronized sound and movement, eerie and theatrical</li>
+<li><a href="packs/demo-the-cascade.zip">The Cascade</a> — rapid-fire cue bursts in a one-minute run</li>
+</ul>
     </section>
-
-    <hr>
 
     <section>
         <h2 id="creating-events">Creating Events</h2>
         <p>There are three ways to create events. Pick whichever feels most natural.</p>
-
-        <h3>Option 1: Use the Built-in Editor</h3>
+        <h3 id="option-1-use-the-built-in-editor">Option 1: Use the Built-in Editor</h3>
         <p>The easiest way. No coding, no special formats.</p>
         <ol>
-            <li>Tap <strong>Create New Event</strong> on the main screen.</li>
-            <li><strong>Step 1</strong> — Fill in the title, description, start time, and timezone. Also here:
-                <ul>
-                    <li><strong>Playback mode</strong> — <em>Cue</em> (a beep prompts a person, the default) or <em>Clip</em> (the phone plays a recorded clip). See <a href="#cues-and-clips">Cues and Clips</a></li>
-                    <li><strong>Repeat the sequence</strong> — loop it until a set time or a set number of times, with a rest between rounds. See <a href="#repeating-an-event">Repeating an Event</a></li>
-                </ul>
-            </li>
-            <li><strong>Step 2</strong> — Build your timeline:
-                <ul>
-                    <li>Tap <strong>Add Action</strong> to add a cue</li>
-                    <li>Set the time offset (minutes and seconds from the start)</li>
-                    <li>Type what should be announced (e.g., "Freeze in place")</li>
-                    <li>Choose a style (normal, emphasis, or alert), and a per-step playback mode (Default, Cue, or Clip)</li>
-                    <li>Toggle countdown, notice, and haptic options</li>
-                    <li>Pick <strong>My Voice</strong> as the pack and tap <strong>🎤 Record</strong> to record your own cues. Recordings sound much better than the robot voice, which also plays in a pocket</li>
-                </ul>
-            </li>
-            <li><strong>Step 3</strong> — Review everything, then share via link, QR code, or file.</li>
-        </ol>
-
-        <h3>Option 2: Write a Text File</h3>
+<li>Tap <strong>Create New Event</strong> on the main screen</li>
+<li><strong>Step 1</strong> — Fill in the title, description, start time, and timezone, then tap <strong>Next: Timeline</strong>. Also here:
+<ul>
+<li><strong>Playback mode</strong> — <em>Cue</em> (a beep prompts a person, the default) or <em>Clip</em> (the phone plays a recorded clip). See <a href="#cues-and-clips">Cues and Clips</a></li>
+<li><strong>Repeat the sequence</strong> — loop it until a set time or a set number of times, with a rest between rounds. See <a href="#repeating-an-event">Repeating an Event</a></li>
+</ul></li>
+<li><strong>Step 2</strong> — Build your timeline:
+<ul>
+<li>Tap <strong>+ Add Action</strong> to add a cue</li>
+<li>Set the time offset (minutes and seconds from the start)</li>
+<li>Type what should be announced (e.g., "Freeze in place")</li>
+<li>Choose a style (normal, emphasis, or alert), and a per-step playback mode (Default, Cue, or Clip)</li>
+<li>Toggle countdown, notice, and haptic options</li>
+<li>Tap <strong>🎤 Record</strong> to record your own cue, or <strong>🎤 Optional: record everything at once</strong>. Recordings sound much better than the robot voice</li>
+</ul></li>
+<li><strong>Step 3 (Review &amp; Share)</strong> — Check everything, then share by link, code, QR code, or file</li>
+</ol>
+        <h3 id="option-2-write-a-text-file">Option 2: Write a Text File</h3>
         <p>For more control, write your event in any text editor. Save it as a <code>.txt</code> file and import it, or paste the text directly into the input field.</p>
         <p>Here's a complete example:</p>
         <pre><code># My event — lines starting with # are comments
@@ -396,41 +469,35 @@ Countdown: true      # event-level: all actions get a countdown by default
 1:00  [alert, countdown:3, haptic:triple] Jump!
 1:30  Freeze in place
 2:00  Walk away casually</code></pre>
-
-        <h4>The basics:</h4>
+        <p><strong>The basics:</strong></p>
         <ul>
-            <li>Put your title, start time, and other settings at the top</li>
-            <li>Leave a blank line, then list your actions</li>
-            <li>Each action is a timestamp, a space, then the text to speak</li>
-            <li>Timestamps count up from the event start: <code>0:00</code> = start, <code>1:30</code> = one minute thirty seconds in</li>
-        </ul>
-
-        <blockquote>
-            <strong>Countdown — two levels:</strong> The header <code>Countdown: true</code> turns on a countdown for <em>every</em> action in the event by default. The per-action tag <code>[countdown]</code> (or <code>[no-countdown]</code>) overrides that default for a single action.
-        </blockquote>
-
-        <h4>Notices, styles, and haptics:</h4>
+<li>Put your title, start time, and other settings at the top</li>
+<li>Leave a blank line, then list your actions</li>
+<li>Each action is a timestamp, a space, then the text to speak</li>
+<li>Timestamps count up from the event start: <code>0:00</code> = start, <code>1:30</code> = one minute thirty seconds in</li>
+</ul>
+        <blockquote><strong>Countdown — two levels:</strong> The header <code>Countdown: true</code> turns on a countdown for <em>every</em> action in the event by default. The per-action tag <code>[countdown]</code> (or <code>[no-countdown]</code>) overrides that default for a single action.</blockquote>
+        <p><strong>Notices, styles, and haptics:</strong></p>
         <p>Before each action, the app gives you a heads-up (e.g., "Get ready to wave left"). These advance warnings are called <strong>notices</strong>. You can control them with <code>NotifyWindow</code> (event-level) or <code>[notify:N]</code> / <code>[no-notify]</code> (per-action). With a resource pack installed, the heads-up is assembled from the pack's "Get ready to…" prep-lead clip plus the named cue clips — so it plays in the pack voice, even from a pocket.</p>
         <p>The three <strong>styles</strong> change how an action looks on screen:</p>
         <ul>
-            <li><code>normal</code> — blue (default)</li>
-            <li><code>emphasis</code> — gold highlight</li>
-            <li><code>alert</code> — red/urgent</li>
-        </ul>
+<li><code>normal</code> — blue (default)</li>
+<li><code>emphasis</code> — gold highlight</li>
+<li><code>alert</code> — red/urgent</li>
+</ul>
         <p><strong>Haptic</strong> (vibration) tags make the phone vibrate on cue. Note: haptic works on Android. iPhones do not support vibration from web apps.</p>
         <p><strong>Tags</strong> go in square brackets before the action text:</p>
         <ul>
-            <li><code>[emphasis]</code> — highlighted gold style</li>
-            <li><code>[alert]</code> — urgent red style</li>
-            <li><code>[countdown]</code> — plays an audible countdown (ascending beeps) leading into the action</li>
-            <li><code>[countdown:3]</code> — a shorter countdown (fits up to 3 beeps before the cue)</li>
-            <li><code>[haptic:triple]</code> — vibration pattern</li>
-        </ul>
+<li><code>[emphasis]</code> — highlighted gold style</li>
+<li><code>[alert]</code> — urgent red style</li>
+<li><code>[countdown]</code> — plays an audible countdown (ascending beeps) leading into the action</li>
+<li><code>[countdown:3]</code> — a shorter countdown (fits up to 3 beeps before the cue)</li>
+<li><code>[haptic:triple]</code> — vibration pattern</li>
+</ul>
         <p>Combine them with commas: <code>[alert, countdown:3, haptic:triple]</code></p>
         <p><strong>Timezone:</strong> <code>Start</code> is read as a clock time <em>in the <code>Timezone</code> you give</em> — 2:00 PM New York stays 2:00 PM New York on a phone in California. Leave <code>Timezone</code> out and it uses the phone's own zone.</p>
-        <p>For the full reference with all tags, briefing blocks, and advanced features, see the <a href="https://github.com/Quidam2k/conductor/blob/main/docs/TEXT_FORMAT.md">Text Format Reference</a>.</p>
-
-        <h3>Option 3: Write JSON</h3>
+        <p>For the full reference with all tags, briefing blocks, and advanced features, see <a href="https://github.com/Quidam2k/conductor/blob/main/docs/TEXT_FORMAT.md">TEXT_FORMAT.md</a>.</p>
+        <h3 id="option-3-write-json">Option 3: Write JSON</h3>
         <p>For programmers or anyone generating events from code, you can write raw JSON:</p>
         <pre><code>{
   "title": "Flash Mob",
@@ -447,32 +514,26 @@ Countdown: true      # event-level: all actions get a countdown by default
         <p>Paste the JSON into the input field or save it as a <code>.json</code> file and import it.</p>
     </section>
 
-    <hr>
-
     <section>
         <h2 id="cues-and-clips">Cues and Clips</h2>
         <p>Every step in an event plays one of two ways:</p>
         <ul>
-            <li><strong>Cue</strong> (the default) — countdown beeps, then a beep on the moment, and a <em>person</em> acts or speaks. The app gives a "Get ready to…" heads-up first.</li>
-            <li><strong>Clip</strong> — the <em>phone itself</em> plays a recorded clip at that moment. No beeps, no heads-up — the clip is the moment. Clips can be any length and may overlap later steps: music beds, crowd murmur, a phone on a speaker playing its part.</li>
-        </ul>
+<li><strong>Cue</strong> (the default) — countdown beeps, then a beep on the moment, and a <em>person</em> acts or speaks. The app gives a "Get ready to…" heads-up first.</li>
+<li><strong>Clip</strong> — the <em>phone itself</em> plays a recorded clip at that moment. No beeps, no heads-up — the clip is the moment. Clips can be any length and may overlap later steps: music beds, crowd murmur, a phone on a speaker playing its part.</li>
+</ul>
         <p>Set the default for the whole event (editor <strong>Playback mode</strong>, or <code>Mode: clip</code> in a text file), then override any single step (the step's Default/Cue/Clip toggle, or a <code>[clip]</code> / <code>[cue]</code> tag). One event can mix both. A clip step needs recorded audio to play in a pocket — without it, the built-in robot voice reads the line, and that is baked into the pocket track too (recordings sound far better).</p>
     </section>
-
-    <hr>
 
     <section>
         <h2 id="repeating-an-event">Repeating an Event</h2>
         <p>Turn on <strong>Repeat the sequence</strong> (or use the text headers) to loop the whole timeline:</p>
         <ul>
-            <li><strong>Until a set time</strong> (<code>RepeatUntil:</code>) — everyone stops at the same moment, so latecomers still join a round in progress.</li>
-            <li><strong>A set number of times</strong> (<code>Repeat: 3</code>) — best for a rehearsed drill where everyone starts together.</li>
-            <li><strong>Rest between repeats</strong> (<code>Coda:</code>, default 4 seconds) — the pause between rounds.</li>
-        </ul>
-        <p>Set both and whichever ends first wins. Details in the <a href="https://github.com/Quidam2k/conductor/blob/main/docs/TEXT_FORMAT.md">Text Format Reference</a>.</p>
+<li><strong>Until a set time</strong> (<code>RepeatUntil:</code>) — everyone stops at the same moment, so latecomers still join a round in progress.</li>
+<li><strong>A set number of times</strong> (<code>Repeat: 3</code>) — best for a rehearsed drill where everyone starts together.</li>
+<li><strong>Rest between repeats</strong> (<code>Coda:</code>, default 4 seconds) — the pause between rounds.</li>
+</ul>
+        <p>Set both and whichever ends first wins. Details in <a href="https://github.com/Quidam2k/conductor/blob/main/docs/TEXT_FORMAT.md">TEXT_FORMAT.md</a>.</p>
     </section>
-
-    <hr>
 
     <section>
         <h2 id="going-live">Going Live</h2>
@@ -480,13 +541,10 @@ Countdown: true      # event-level: all actions get a countdown by default
         <p>Why: going live builds the event's whole audio track up front so it keeps playing with your phone locked in a pocket — and starts holding the screen and audio awake. Doing that hours early wastes battery and memory. If an event's times have all passed (an old draft), Go Live offers to restart it one minute from now.</p>
     </section>
 
-    <hr>
-
     <section>
         <h2 id="adapting-the-demo-pack">Adapting a Demo Pack</h2>
         <p>Want to use a demo pack as a starting point for your own? Here's how.</p>
-
-        <h3>What's Inside the Zip</h3>
+        <h3 id="whats-inside-the-zip">What's Inside the Zip</h3>
         <pre><code>demo-the-stillness.zip
 ├── manifest.json              # Describes the pack contents
 ├── voices/
@@ -496,17 +554,15 @@ Countdown: true      # event-level: all actions get a countdown by default
 │   └── ...
 └── events/
     └── the-stillness.json     # The bundled event script</code></pre>
-
-        <h3>Swapping Audio Files</h3>
+        <h3 id="swapping-audio-files">Swapping Audio Files</h3>
         <ol>
-            <li><strong>Unzip</strong> the demo pack to a folder on your computer.</li>
-            <li><strong>Replace</strong> any audio file with your own recording, keeping the <strong>same filename</strong> (or update the manifest to match a new name).</li>
-            <li>Audio format: WAV or MP3, any sample rate. Keep files under 500KB each for best performance.</li>
-            <li><strong>Re-zip</strong> the folder contents (not the folder itself — the files should be at the root of the zip).</li>
-            <li><strong>Import</strong> your modified zip into the app.</li>
-        </ol>
-
-        <h3>Editing the Manifest</h3>
+<li><strong>Unzip</strong> the demo pack to a folder on your computer</li>
+<li><strong>Replace</strong> any audio file with your own recording, keeping the <strong>same filename</strong> (or update the manifest to match a new name)</li>
+<li>Audio format: WAV or MP3, any sample rate. Keep files under 500KB each for best performance</li>
+<li><strong>Re-zip</strong> the folder contents (not the folder itself — the files should be at the root of the zip)</li>
+<li><strong>Import</strong> your modified zip into the app</li>
+</ol>
+        <h3 id="editing-the-manifest">Editing the Manifest</h3>
         <p>The <code>manifest.json</code> tells the app what cues are in the pack. If you add or remove audio files, update the manifest to match.</p>
         <p>Cues are listed as key-value pairs — the key is the cue ID and the value is the file path:</p>
         <pre><code>{
@@ -516,27 +572,24 @@ Countdown: true      # event-level: all actions get a countdown by default
   }
 }</code></pre>
         <ul>
-            <li><strong>Key</strong> (e.g. <code>"hold"</code>) — The cue identifier. This is what events reference.</li>
-            <li><strong>Value</strong> (e.g. <code>"voices/hold.wav"</code>) — Path to the audio file inside the zip.</li>
-        </ul>
-
-        <h3>Adding Your Own Cues</h3>
+<li><strong>Key</strong> (e.g. <code>"hold"</code>) — The cue identifier. This is what events reference</li>
+<li><strong>Value</strong> (e.g. <code>"voices/hold.wav"</code>) — Path to the audio file inside the zip</li>
+</ul>
+        <h3 id="adding-your-own-cues">Adding Your Own Cues</h3>
+        <p>To add a cue that doesn't exist in the demo pack:</p>
         <ol>
-            <li>Record your audio file.</li>
-            <li>Put it in the <code>voices/</code> folder.</li>
-            <li>Add an entry to the <code>cues</code> object in <code>manifest.json</code>.</li>
-            <li>Reference the cue in your event text — the app matches cue IDs to action text automatically.</li>
-        </ol>
+<li>Record your audio file</li>
+<li>Put it in the <code>voices/</code> folder</li>
+<li>Add an entry to the <code>cues</code> object in <code>manifest.json</code></li>
+<li>On the step that should use it, pick the pack and the cue in the editor, or set <code>pack</code> and <code>cue</code> in JSON. Text files cannot name recordings</li>
+</ol>
     </section>
-
-    <hr>
 
     <section>
         <h2 id="creating-packs-from-scratch">Creating Packs from Scratch</h2>
-
-        <h3>Minimum Viable Pack</h3>
+        <h3 id="minimum-viable-pack">Minimum Viable Pack</h3>
         <p>You only need two things: a <code>manifest.json</code> and at least one audio file.</p>
-        <h4>manifest.json:</h4>
+        <p><strong>manifest.json:</strong></p>
         <pre><code>{
   "id": "my-pack",
   "name": "My Custom Pack",
@@ -545,42 +598,38 @@ Countdown: true      # event-level: all actions get a countdown by default
     "go": "voices/go.wav"
   }
 }</code></pre>
-        <h4>Folder structure:</h4>
+        <p><strong>Folder structure:</strong></p>
         <pre><code>my-pack/
 ├── manifest.json
 └── voices/
     └── go.wav</code></pre>
-        <p>Zip it up, import it, and any event action containing "go" will play your audio file instead of the robot voice.</p>
-
-        <h3>Folder Conventions</h3>
+        <p>Zip it up and import it. Then, on the step that should use it, pick this pack and the <code>go</code> cue in the editor (or set <code>"pack": "my-pack"</code> and <code>"cue": "go"</code> in JSON).</p>
+        <h3 id="folder-conventions">Folder Conventions</h3>
         <div class="table-wrap">
-        <table>
-            <thead><tr><th>Folder</th><th>What goes in it</th></tr></thead>
-            <tbody>
-                <tr><td><code>audio/</code></td><td>Clips — music beds, sound effects, longer recordings</td></tr>
-                <tr><td><code>voices/</code></td><td>Action cues — the main spoken prompts — plus the <code>prep-lead</code> clip</td></tr>
-                <tr><td><code>events/</code></td><td>Bundled event scripts (JSON format)</td></tr>
-            </tbody>
-        </table>
-        </div>
+<table>
+<tr><th>Folder</th><th>What goes in it</th></tr>
+<tr><td><code>audio/</code></td><td>Clips — music beds, sound effects, longer recordings</td></tr>
+<tr><td><code>voices/</code></td><td>Action cues — the main spoken prompts — plus the <code>prep-lead</code> clip</td></tr>
+<tr><td><code>events/</code></td><td>Bundled event scripts (JSON format)</td></tr>
+</table>
+</div>
         <p>These are conventions, not requirements. The app finds files by the <code>file</code> path in each cue entry, so you could put everything in one folder if you wanted. But following the convention makes packs easier to understand and share.</p>
-
-        <h3>Recording Tips</h3>
+        <h3 id="recording-tips">Recording Tips</h3>
         <ul>
-            <li><strong>Cues short, clips any length</strong> — a spoken cue ("Freeze") works best at 1&ndash;3 seconds so it lands on the beat. Clips (music, murmur, full spoken lines) can run as long as you like and may overlap the next step.</li>
-            <li><strong>Be clear</strong> — Speak at a normal pace, enunciate. This plays through phone speakers in noisy environments.</li>
-            <li><strong>Consistent volume</strong> — Normalize your recordings so they're all roughly the same loudness.</li>
-            <li><strong>WAV or MP3</strong> — Both work. WAV is higher quality, MP3 is smaller. For voice cues, MP3 is fine.</li>
-            <li><strong>The prep lead</strong> — Record one clip that says just "Get ready to…" and store it under the reserved cue ID <code>prep-lead</code>. The app glues it to your cue clips to build every advance warning ("Get ready to… freeze"), so one take covers the whole pack.</li>
-        </ul>
-
-        <h3>Bundling Events</h3>
+<li><strong>Cues short, clips any length</strong> — a spoken cue ("Freeze") works best at 1–3 seconds so it lands on the beat. Clips (music, murmur, full spoken lines) can run as long as you like and may overlap the next step</li>
+<li><strong>Be clear</strong> — Speak at a normal pace, enunciate. This plays through phone speakers in noisy environments</li>
+<li><strong>Consistent volume</strong> — Normalize your recordings so they're all roughly the same loudness</li>
+<li><strong>WAV or MP3</strong> — Both work. WAV is higher quality, MP3 is smaller. For voice cues, MP3 is fine</li>
+<li><strong>The prep lead</strong> — Record one clip that says just "Get ready to…" and store it under the reserved cue ID <code>prep-lead</code>. The app glues it to your cue clips to build every advance warning ("Get ready to… freeze"), so one take covers the whole pack</li>
+</ul>
+        <h3 id="bundling-events">Bundling Events</h3>
+        <p>To include event scripts in your pack:</p>
         <ol>
-            <li>Create your events (using the editor or text format).</li>
-            <li>Export them as JSON files.</li>
-            <li>Put them in the <code>events/</code> folder.</li>
-            <li>Add them to the manifest:</li>
-        </ol>
+<li>Create your events (using the editor or text format)</li>
+<li>Export them as JSON files</li>
+<li>Put them in the <code>events/</code> folder</li>
+<li>Add them to the manifest:</li>
+</ol>
         <pre><code>{
   "id": "my-pack",
   "name": "My Pack",
@@ -594,114 +643,70 @@ Countdown: true      # event-level: all actions get a countdown by default
   }
 }</code></pre>
         <p>When someone imports your pack, the app validates that your audio cues cover all the actions in your bundled events and shows a report.</p>
-
-        <h3>Validation</h3>
+        <h3 id="validation">Validation</h3>
         <p>When you import a pack, the app checks:</p>
         <ul>
-            <li>Is the manifest valid JSON with required fields?</li>
-            <li>Do all cue <code>file</code> paths point to actual files in the zip?</li>
-            <li>For bundled events: are all action cues covered by audio files?</li>
-        </ul>
+<li>Is the manifest valid JSON with required fields?</li>
+<li>Do all cue <code>file</code> paths point to actual files in the zip?</li>
+<li>For bundled events: are all action cues covered by audio files?</li>
+</ul>
         <p>If something's missing, you'll see a warning with details about what's not covered. The event will still work — uncovered cues are just read by the robot voice.</p>
     </section>
-
-    <hr>
 
     <section>
         <h2 id="phone-in-your-pocket">Phone in Your Pocket</h2>
         <p>The realistic live-event posture is phone locked, in a pocket — eyes on your surroundings, hands free. Conductor is built for that: when an event goes live, the app pre-renders every countdown beep, trigger beep, and resource-pack voice cue into one continuous audio track that keeps playing with the screen off.</p>
-        <p>Tested on iPhone (iOS 18) with the phone locked in a pocket; iOS 26 and longer events are being tested now &mdash; <a href="test/">help us test</a>.</p>
+        <p>Tested on iPhone (iOS 18) with the phone locked in a pocket. iOS 26 and longer events are being tested now. <a href="https://quidam2k.github.io/conductor/test/">Help us test</a>.</p>
         <p>What keeps playing from a pocket:</p>
         <ul>
-            <li><strong>Countdown beeps</strong> — the ascending beeps before each action.</li>
-            <li><strong>Trigger beeps</strong> — the "go" beep at the action moment.</li>
-            <li><strong>Resource-pack voice cues</strong> — spoken cues from an imported pack.</li>
-            <li><strong>Clips</strong> — recorded clips on clip-mode steps.</li>
-            <li><strong>"Get ready to…" heads-ups</strong> — stitched from the pack's <code>prep-lead</code> clip plus the named cue clips.</li>
-        </ul>
+<li><strong>Countdown beeps</strong> — the ascending beeps before each action</li>
+<li><strong>Trigger beeps</strong> — the "go" beep at the action moment</li>
+<li><strong>Resource-pack voice cues</strong> — spoken cues from an imported pack</li>
+<li><strong>Clips</strong> — recorded clips on clip-mode steps</li>
+<li><strong>"Get ready to…" heads-ups</strong> — stitched from the pack's <code>prep-lead</code> clip plus the named cue clips</li>
+</ul>
         <p>Typed cue text is covered too: the app has a built-in robot voice (US English only) that reads the trigger word, "Get ready to…" heads-ups (even when the pack has no <code>prep-lead</code> clip), and clip-mode lines with no recording. Those lines are pre-rendered into the same track, so they are meant to keep playing with the screen locked. The locked-screen playback of that track is what has been tested on iOS 18; nobody has yet tested the robot-voice lines on a locked phone. The robot voice is about being understood, not sounding natural; recordings sound much better.</p>
         <p>The one exception: if the robot voice fails to load, the app falls back to your phone's own speech, which only plays while the screen is on. The Sound check tells you if that happens.</p>
         <p>For organizers:</p>
         <ul>
-            <li><strong>Want the best spoken cues in pockets? Use a resource pack.</strong> Recordings (a pack or My Voice) sound much better than the robot voice. Cover your event's cues with recordings and the pocketed experience is fully voiced by real voices.</li>
-            <li><strong>No pack? The robot voice and beeps carry the event.</strong> Every action still gets its countdown and trigger beeps, and the robot voice reads your cue text — brief participants beforehand on what the sequence means.</li>
-            <li><strong>Brief before pockets.</strong> Briefing blocks are read on screen before phones are put away — put roles, sequence, and signals there.</li>
-        </ul>
+<li><strong>Want the best spoken cues in pockets? Use a resource pack.</strong> Recordings (a pack or My Voice) sound much better than the robot voice. Cover your event's cues with recordings and the pocketed experience is fully voiced by real voices.</li>
+<li><strong>No pack? The robot voice and beeps carry the event.</strong> Every action still gets its countdown and trigger beeps, and the robot voice reads your cue text — brief participants beforehand on what the sequence means.</li>
+<li><strong>Brief before pockets.</strong> Briefing blocks are read on screen before phones are put away — put roles, sequence, and signals there.</li>
+</ul>
         <p>On the rare browser that can't pre-render audio, the app warns you when you go live — keep the screen on there.</p>
     </section>
-
-    <hr>
 
     <section>
         <h2 id="if-something-changes">If Something Changes During an Event</h2>
         <p>There is no remote stop. Conductor has no server and phones don't talk to each other, so once a phone is live nothing the organizer does can reach it. Only that phone's own Stop button stops it.</p>
         <p>Plan for that before the event:</p>
         <ul>
-            <li><strong>Agree a stop signal in advance.</strong> Pick something everyone can see or hear without looking at a phone, and write it in the briefing's <code>abort</code> line.</li>
-            <li><strong>Tell participants what the signal means.</strong> For example: stop, and leave at walking pace.</li>
-        </ul>
+<li><strong>Agree a stop signal in advance.</strong> Pick something everyone can see or hear without looking at a phone, and write it in the briefing's <code>abort</code> line.</li>
+<li><strong>Tell participants what the signal means.</strong> For example: stop, and leave at walking pace.</li>
+</ul>
         <p>Nobody can clear someone else's phone either. Each person can remove their own drafts, packs and recordings with <strong>Clear This Phone</strong> at the bottom of the home screen. It doesn't clear browser history or files that were downloaded, and a browser tab, a Home Screen icon and a downloaded copy each keep their own data, so clear each one that was used.</p>
     </section>
-
-    <hr>
-
-    <section>
-        <h2 id="faq">FAQ</h2>
-
-        <h3>How do I join an event someone sent me?</h3>
-        <p>Tap their link, or open Conductor and use <strong>Scan QR Code</strong> / paste their <code>v1_…</code> code. Full details in <a href="#joining-an-event">Joining an Event</a>.</p>
-
-        <h3>How do I get an event I built on my computer onto my phone?</h3>
-        <p>Use <strong>Beam to a phone</strong> from the Share screen and scan it with the phone. See <a href="#desktop-to-phone">The Desktop → Phone Workflow</a>.</p>
-
-        <h3>Can I beam an event, or only resource packs?</h3>
-        <p>Both. The animated-QR beam now carries events as well as packs — handy for events too big for a single static QR.</p>
-
-        <h3>How do I edit an event I already made?</h3>
-        <p>Open it (from a link, code, or a saved draft), then start a new event from it in the editor, or reopen your draft. Conductor auto-saves editor drafts to your device, so a work-in-progress event is waiting under the editor when you come back. Note that an event someone <em>shared</em> with you comes in as finished data — to change it, load it and rebuild the parts you want in the editor.</p>
-
-        <h3>Why won't Go Live start?</h3>
-        <p>Live opens 20 minutes before the first cue. Earlier than that, the app shows when it opens — use <strong>Practice</strong> until then. See <a href="#going-live">Going Live</a>.</p>
-
-        <h3>How do I password-protect an event?</h3>
-        <p>In the editor's share step, turn on encryption and set a password. The event is encrypted with AES-256-GCM and its code gets a <code>v1f_</code> prefix (links made before build v76 start with <code>v1e_</code> and still open). Share the code as usual and give the password to participants separately — it never leaves anyone's device. When they open it, they're prompted for the password. Participants need build v76 or later to open a new password link. Use 8 characters or more: anyone who has the link can try guesses against it, and a short password is easy to guess.</p>
-
-        <h3>The text is too small — can I make it bigger?</h3>
-        <p>Yes. Use the <strong>Text size</strong> control (home screen and every event screen). See <a href="#text-size">Making the Text Bigger</a>.</p>
-
-        <h3>Why did the spoken cues go quiet when I locked my phone?</h3>
-        <p>Beeps, recordings, and the built-in robot voice are all pre-rendered into one track that is meant to keep playing in your pocket. If the robot voice failed to load, your phone's own speech is used instead, and that only plays with the screen on (the Sound check says so). For the best-sounding pocket use, cover your cues with a resource pack. See <a href="#phone-in-your-pocket">Phone in Your Pocket</a>.</p>
-
-        <h3>My iPhone won't vibrate.</h3>
-        <p>iPhones don't support vibration from web apps — haptics work on Android only. Everything else (audio, timing, visuals) works on both.</p>
-
-        <h3>Do I need internet during the event?</h3>
-        <p>No. Load the app and your event beforehand (over wifi or data). After that it runs offline, and you can still pass it to others phone-to-phone via beam, QR, or a shared file.</p>
-
-        <h3>Nothing plays at all — what's wrong?</h3>
-        <p>Make sure your ringer/media volume is up, tap the audio toggle so it's on, and (on the first cue) that you've interacted with the page so the browser allows audio. Run <strong>Practice</strong> first to confirm you hear cues before the real event.</p>
-    </section>
-
-    <hr>
 
     <section>
         <h2 id="reference">Reference</h2>
         <ul>
-            <li><a href="https://github.com/Quidam2k/conductor/blob/main/docs/TEXT_FORMAT.md"><strong>Text Format Reference</strong></a> — Complete reference for the text event format (all tags, briefing blocks, config headers).</li>
-            <li><a href="https://github.com/Quidam2k/conductor/blob/main/docs/RESOURCE_PACK_FORMAT.md"><strong>Resource Pack Format</strong></a> — Technical specification for resource pack structure and manifest schema.</li>
-        </ul>
+<li><strong><a href="https://github.com/Quidam2k/conductor/blob/main/docs/TEXT_FORMAT.md">TEXT_FORMAT.md</a></strong> — Complete reference for the text event format (all tags, briefing blocks, config headers)</li>
+<li><strong><a href="https://github.com/Quidam2k/conductor/blob/main/docs/RESOURCE_PACK_FORMAT.md">RESOURCE_PACK_FORMAT.md</a></strong> — Technical specification for resource pack structure and manifest schema</li>
+</ul>
     </section>
 
     <section>
         <h2 id="tips">Tips</h2>
         <ul>
-            <li><strong>Practice first</strong> — Always run through your event in practice mode before the real thing. Use the speed slider to go fast. Go Live opens 20 minutes before the first cue.</li>
-            <li><strong>Pocket it</strong> — Once you're live, lock the phone and pocket it. Beeps, recordings, and the built-in robot voice are pre-rendered and meant to keep playing. Disable battery saver so the browser isn't killed mid-event.</li>
-            <li><strong>Encryption</strong> — For private events, enable password protection. Uses AES-256-GCM encryption. The password never leaves the device.</li>
-            <li><strong>Offline works</strong> — Once you've opened the app in your browser, it caches itself. Works without internet after that.</li>
-            <li><strong>Phone-to-phone</strong> — Show a QR code on your screen, others scan it with their camera. No internet needed for the transfer.</li>
-            <li><strong>Briefing blocks</strong> — Add rally points, exit routes, and role assignments that display before the event starts. See the Text Format Reference for details.</li>
-        </ul>
+<li><strong>Practice first</strong> — Always run through your event in practice mode before the real thing. Use the speed slider to go fast. Go Live opens 20 minutes before the first cue</li>
+<li><strong>Pocket it</strong> — Once you're live, lock the phone and pocket it. Beeps, recordings, and the built-in robot voice are pre-rendered and meant to keep playing. Disable battery saver so the browser isn't killed mid-event</li>
+<li><strong>Encryption</strong> — For private events, enable password protection. Uses AES-256-GCM encryption. The password never leaves the device</li>
+<li><strong>Offline works</strong> — Once you've opened the app in your browser, it saves a copy of itself. It works without internet after that</li>
+<li><strong>Phone-to-phone</strong> — Show a QR code on your screen, others scan it with <strong>Scan QR Code</strong>. No internet is needed if they already have Conductor open</li>
+<li><strong>Beam the big ones</strong> — Build on a desktop, then <strong>Beam to a phone</strong> (animated QR) to move even large events device-to-device with no network. See <a href="#desktop-to-phone">The Desktop → Phone Workflow</a></li>
+<li><strong>Bigger text, any time</strong> — The <strong>Text size</strong> control is on every event screen, so you can zoom up mid-event without stopping</li>
+<li><strong>Briefing blocks</strong> — Add rally points, exit routes, and role assignments that display before the event starts. See TEXT_FORMAT.md for details</li>
+</ul>
     </section>
 
 </main>

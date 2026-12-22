@@ -37,7 +37,7 @@
             /* ─── Text (warm white, not cold blue-white) ─── */
             --text: #e8e6e3;
             --text-secondary: rgba(232, 230, 227, 0.7);
-            --text-dim: rgba(232, 230, 227, 0.4);
+            --text-dim: rgba(232, 230, 227, 0.6);
 
             /* ─── Accent colors ─── */
             --accent-blue: #5ba3ff;
@@ -438,6 +438,19 @@
             display: block;
         }
 
+        /* The timeline in words. Fixed height, so a long name never resizes the canvas. */
+        .now-next {
+            flex-shrink: 0;
+            height: 3.9em;
+            overflow-y: auto;
+            padding: 0 16px;
+            font-size: 18px;
+            line-height: 1.3;
+            text-align: center;
+            color: var(--text);
+            overflow-wrap: anywhere;
+        }
+
         .controls {
             flex-shrink: 0;
             padding: 12px 16px 20px;
@@ -815,7 +828,7 @@
         .pack-url a { color: var(--accent-gold); text-decoration: underline; }
         .pack-copy-url {
             font-size: 14px; padding: 2px 8px; background: transparent;
-            color: var(--text-dim); border: 1px solid var(--text-dim);
+            color: var(--text-secondary); border: 1px solid var(--text-secondary);
             border-radius: 4px; cursor: pointer;
         }
         .pack-delete {
@@ -840,8 +853,8 @@
         .pack-rename {
             min-height: 34px; min-width: 34px; padding: 4px 10px;
             font-size: 16px; font-weight: 500;
-            background: transparent; color: var(--text-dim);
-            border: 1px solid var(--text-dim); border-radius: 6px;
+            background: transparent; color: var(--text-secondary);
+            border: 1px solid var(--text-secondary); border-radius: 6px;
             cursor: pointer; flex-shrink: 0;
         }
         .pack-rename:hover { color: var(--text); border-color: var(--text); }
@@ -1127,7 +1140,7 @@
         <div class="app-logo">
             <h2>CONDUCTOR</h2>
             <p>Coordinate groups in real time with shared timed cues.<br>No accounts, no servers, no app required.</p>
-            <p style="font-size:14px; color:var(--text-dim); margin-top:4px;">build <span id="app-version">v82</span> &middot; <a href="test/" style="color:var(--text-secondary);">Sound not working? Check your phone &rarr;</a></p>
+            <p style="font-size:14px; color:var(--text-dim); margin-top:4px;">build <span id="app-version">v82</span> &middot; <a href="test/" style="color:var(--text-secondary); display:inline-block; min-height:44px; padding:12px 0;">Sound not working? Check your phone &rarr;</a></p>
             <div id="fs-control" class="fs-control" role="group" aria-label="Text size">
                 <span class="fs-control-label">Text size</span>
                 <button type="button" class="fs-btn" data-fs-step="m"   aria-label="Normal text size"  aria-pressed="true"  style="font-size:14px;">A</button>
@@ -1187,7 +1200,7 @@
             <div class="separator">already have an event?</div>
         </div>
 
-        <textarea id="input-paste" placeholder="Paste an event code or event text here..."></textarea>
+        <textarea id="input-paste" aria-label="Event code or event text" placeholder="Paste an event code or event text here..."></textarea>
         <div id="input-error" class="error-msg"></div>
         <button id="btn-load" class="btn-primary">Load Event</button>
         <button id="btn-scan-qr" class="btn-outline">Scan QR Code</button>
@@ -1320,8 +1333,9 @@
     <div id="practice-banner" class="info-banner warning" style="display:none"><span></span><button class="dismiss" aria-label="Dismiss">&times;</button></div>
     <div id="practice-preflight-line" class="practice-preflight-line"></div>
     <div class="canvas-wrap" role="main">
-        <canvas id="canvas-practice"></canvas>
+        <canvas id="canvas-practice" role="img" aria-label="Timeline"></canvas>
     </div>
+    <div id="practice-now-next" class="now-next" aria-live="polite"></div>
     <div class="controls">
         <div class="speed-row">
             <label for="speed-slider">Speed</label>
@@ -1363,8 +1377,9 @@
     <div id="live-pocket-banner" class="info-banner" style="display:none"><span></span><button class="dismiss" aria-label="Dismiss">&times;</button></div>
     <button id="live-resume-track" class="info-banner warning" style="display:none">Track paused. Tap to resume.</button>
     <div class="canvas-wrap" role="main">
-        <canvas id="canvas-live"></canvas>
+        <canvas id="canvas-live" role="img" aria-label="Timeline"></canvas>
     </div>
+    <div id="live-now-next" class="now-next" aria-live="polite"></div>
     <div class="controls">
         <div class="btn-row">
             <button id="btn-audio-toggle-live" class="icon-btn" title="Toggle audio" aria-label="Toggle audio" aria-pressed="false">&#x1f50a;</button>
@@ -1411,26 +1426,26 @@
         <span class="badge badge-editor">Step 1 of 3</span>
     </div>
     <div class="content" role="main">
-        <label class="field-label">Event Title *</label>
+        <label class="field-label" for="ed-title">Event Title *</label>
         <input id="ed-title" class="field-input" type="text" placeholder="e.g. Flash Mob at Central Park" maxlength="80">
 
-        <label class="field-label">Description</label>
+        <label class="field-label" for="ed-description">Description</label>
         <textarea id="ed-description" class="field-textarea" placeholder="What is this event about?" maxlength="300"></textarea>
 
-        <label class="field-label">Start Date & Time *</label>
+        <label class="field-label" for="ed-datetime">Start Date & Time *</label>
         <input id="ed-datetime" class="field-input" type="datetime-local">
 
-        <label class="field-label">Timezone</label>
+        <label class="field-label" for="ed-timezone">Timezone</label>
         <select id="ed-timezone" class="field-select"></select>
 
-        <label class="field-label" title="Cue: a beep prompts a person to speak/act. Clip: the phone's speaker plays a recorded clip (no beep, no human).">Playback mode</label>
+        <label class="field-label" for="ed-default-mode" title="Cue: a beep prompts a person to speak/act. Clip: the phone's speaker plays a recorded clip (no beep, no human).">Playback mode</label>
         <select id="ed-default-mode" class="field-select">
             <option value="cue">Cue — beep prompts a person (default)</option>
             <option value="clip">Clip — speaker plays a recorded clip</option>
         </select>
         <div style="font-size:14px; color:var(--text-dim); margin-top:4px;">Sets the default for every step. You can override any single step in the timeline.</div>
 
-        <label class="field-label">Timeline window</label>
+        <label class="field-label" for="ed-time-window">Timeline window</label>
         <select id="ed-time-window" class="field-select">
             <option value="">Auto</option>
             <option value="15">15 seconds</option>
@@ -1450,7 +1465,7 @@
                 <label for="ed-repeat-mode-until" title="Everyone stops at the same wall-clock instant — a latecomer who joins mid-way still stops with the crowd.">until a set time</label>
             </div>
             <div id="ed-repeat-until-field" style="margin:6px 0 4px 24px;">
-                <input id="ed-repeat-until" class="field-input" type="datetime-local">
+                <input id="ed-repeat-until" aria-label="Repeat until" class="field-input" type="datetime-local">
             </div>
             <div class="ed-checkbox-row" style="margin-top:6px;">
                 <input type="radio" name="ed-repeat-mode" id="ed-repeat-mode-count" value="count">
@@ -1458,11 +1473,11 @@
             </div>
             <div id="ed-repeat-count-field" style="display:none; margin:6px 0 4px 24px;">
                 <div class="ed-offset-row">
-                    <input id="ed-repeat-count" class="field-input" type="number" min="2" max="1000" step="1" value="3" style="max-width:90px;">
+                    <input id="ed-repeat-count" aria-label="Number of times" class="field-input" type="number" min="2" max="1000" step="1" value="3" style="max-width:90px;">
                     <span>times (total)</span>
                 </div>
             </div>
-            <label class="field-label" style="margin-top:8px;">Rest between repeats</label>
+            <label class="field-label" for="ed-coda" style="margin-top:8px;">Rest between repeats</label>
             <div class="ed-offset-row">
                 <input id="ed-coda" class="field-input" type="number" min="0" max="600" value="4" style="max-width:90px;">
                 <span>sec</span>
@@ -1554,8 +1569,8 @@
                 <input type="checkbox" id="chk-encrypt"> Password protect
             </label>
             <div id="pwd-fields" class="pwd-fields" style="display:none;">
-                <input type="password" id="ed-pwd" placeholder="Password" autocomplete="new-password">
-                <input type="password" id="ed-pwd-confirm" placeholder="Confirm password" autocomplete="new-password">
+                <input type="password" id="ed-pwd" aria-label="New event password" placeholder="Password" autocomplete="new-password">
+                <input type="password" id="ed-pwd-confirm" aria-label="Confirm event password" placeholder="Confirm password" autocomplete="new-password">
                 <div id="ed-pwd-error" style="color:var(--accent-red); font-size:16px; min-height:16px;"></div>
                 <p style="font-size:16px; color:var(--text-secondary); margin-top:6px;">Participants need the latest Conductor to open a password link.</p>
             </div>
@@ -1647,7 +1662,7 @@
     </div>
     <div style="flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:16px; padding:24px;">
         <p style="font-size:16px; color:var(--text-secondary); text-align:center;">This event is password protected.</p>
-        <input type="password" id="pwd-input" placeholder="Enter password" autocomplete="off"
+        <input type="password" id="pwd-input" aria-label="Event password" placeholder="Enter password" autocomplete="off"
                style="width:100%; max-width:300px; padding:12px 14px; font-size:16px; background:var(--bg-input); color:var(--text); border:1px solid var(--border-medium); border-radius:var(--radius-sm); outline:none;">
         <div id="pwd-error" style="color:var(--accent-red); font-size:16px; min-height:20px; text-align:center;"></div>
         <div style="display:flex; gap:10px; width:100%; max-width:300px;">
@@ -1858,6 +1873,14 @@ const draftManager = createDraftManager();
 let timelinePractice = null;    // CircularTimeline for practice canvas
 let timelineLive = null;        // CircularTimeline for live canvas
 
+// The OS "reduce motion" setting, followed while the app is open.
+const reducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+function applyReducedMotion() {
+    for (const t of [timelinePractice, timelineLive]) t?.setReducedMotion(reducedMotionQuery.matches);
+}
+if (reducedMotionQuery.addEventListener) reducedMotionQuery.addEventListener('change', applyReducedMotion);
+else reducedMotionQuery.addListener(applyReducedMotion); // older iOS Safari
+
 // Wire resource pack resolver into audio service
 audio.setResourcePackResolver(packManager.getResolver());
 // Existence check (no playback) — lets baked mode know which pack clips are
@@ -2021,6 +2044,8 @@ function transitionTo(newMode) {
 
     // 1. Stop any running loops
     stopLoops();
+    showNowNext('practice', '');
+    showNowNext('live', '');
 
     // 2. Release wake lock + stop the baked track if leaving practice/live
     if (state.mode === 'practice' || state.mode === 'live') {
@@ -3329,6 +3354,7 @@ async function enterPractice() {
     // Create timeline renderer
     const canvas = $('canvas-practice');
     timelinePractice = createCircularTimeline(canvas);
+    applyReducedMotion();
     timelinePractice.setEvent(evt);
     timelinePractice.resize();
 
@@ -3410,6 +3436,40 @@ function updatePracticeRehearsalNote() {
     }
 }
 
+/**
+ * The timeline in words: what just fired and what comes next. Cues sharing a
+ * second are listed together. "Now" stays for NOW_HOLD_MS so it can be read.
+ */
+const NOW_HOLD_MS = 5000;
+function nowNextText(timeline, nowMs, holdMs) {
+    let nowSec = -Infinity, nextSec = Infinity;
+    let now = [], next = [];
+    for (const a of timeline) {
+        if (!a.action) continue;
+        const ms = a.timeMs ?? new Date(a.time).getTime();
+        const sec = Math.floor(ms / 1000);
+        if (ms > nowMs) {
+            if (sec < nextSec) { nextSec = sec; next = []; }
+            if (sec === nextSec) next.push(a.action);
+        } else if (nowMs - ms < holdMs) {
+            if (sec > nowSec) { nowSec = sec; now = []; }
+            if (sec === nowSec) now.push(a.action);
+        }
+    }
+    return [['Now', now], ['Next', next]]
+        .filter(([, names]) => names.length)
+        .map(([label, names]) => `${label}: ${names.join(', ')}.`)
+        .join(' ');
+}
+
+/** Write only on change, so a screen reader speaks when the action changes. */
+function showNowNext(screen, text) {
+    const el = $(`${screen}-now-next`);
+    if (el.textContent === text) return;
+    el.textContent = text;
+    $(`canvas-${screen}`).setAttribute('aria-label', text ? `Timeline. ${text}` : 'Timeline');
+}
+
 function startPracticeLoop() {
     const endMs = new Date((state.playEvent || state.event).endTime).getTime();
     function frame() {
@@ -3422,6 +3482,7 @@ function startPracticeLoop() {
         );
         timelinePractice.setNowMs(virtualNow);
         timelinePractice.render();
+        showNowNext('practice', nowNextText(state.playEvent.timeline, virtualNow, NOW_HOLD_MS * state.speedMultiplier));
 
         // Auto-complete on the virtual clock, mirroring live's checkCompletion
         if (endMs && virtualNow > endMs) {
@@ -3504,6 +3565,7 @@ async function enterLive() {
     // Create timeline renderer
     const canvas = $('canvas-live');
     timelineLive = createCircularTimeline(canvas);
+    applyReducedMotion();
     timelineLive.setEvent(evt);
     timelineLive.resize();
 
@@ -3560,6 +3622,7 @@ function startLiveLoop() {
         const now = Date.now();
         timelineLive.setNowMs(now);
         timelineLive.render();
+        showNowNext('live', nowNextText(state.playEvent.timeline, now, NOW_HOLD_MS));
 
         // Auto-complete: check if all actions are past
         checkCompletion(now);
@@ -4761,14 +4824,14 @@ function createActionEditForm(action, index) {
     form.innerHTML = `
         <label class="field-label" style="margin-top:8px;">Offset from start</label>
         <div class="ed-offset-row">
-            <input type="number" class="ed-offset-min" value="${mins}" min="0" max="999" placeholder="0">
+            <input type="number" class="ed-offset-min" aria-label="Offset minutes" value="${mins}" min="0" max="999" placeholder="0">
             <span>min</span>
-            <input type="number" class="ed-offset-sec" value="${secs}" min="0" max="59" placeholder="0">
+            <input type="number" class="ed-offset-sec" aria-label="Offset seconds" value="${secs}" min="0" max="59" placeholder="0">
             <span>sec</span>
         </div>
 
         <label class="field-label">Action text *</label>
-        <input type="text" class="field-input ed-action-text" list="ed-action-text-options" value="${escapeHtml(action.action)}" placeholder="e.g. Wave left" maxlength="80">
+        <input type="text" class="field-input ed-action-text" aria-label="Action text" list="ed-action-text-options" value="${escapeHtml(action.action)}" placeholder="e.g. Wave left" maxlength="80">
 
         <label class="field-label">Style</label>
         <div class="ed-toggle-group ed-style-group">
@@ -4800,14 +4863,14 @@ function createActionEditForm(action, index) {
 
         <label class="field-label">Resource Pack</label>
         <div style="font-size:14px; color:var(--text-dim); margin:2px 0 4px;">Pick <strong>My Voice</strong> to record your own cues now, or a pre-made pack for ready audio.</div>
-        <select class="field-select ed-pack-select">
+        <select class="field-select ed-pack-select" aria-label="Resource pack">
             <option value="">None (TTS only)</option>
         </select>
         <div class="ed-tts-hint" style="font-size:14px; color:var(--text-dim); margin-top:4px;">With TTS only, the action text above is spoken aloud.</div>
-        <select class="field-select ed-cue-select" style="display:none; margin-top:6px;">
+        <select class="field-select ed-cue-select" aria-label="Cue" style="display:none; margin-top:6px;">
             <option value="">Select a cue...</option>
         </select>
-        <input type="text" class="field-input ed-fallback-text" placeholder="TTS fallback text" style="display:none; margin-top:6px;" value="${escapeHtml(action.fallbackText || action.action)}" maxlength="80">
+        <input type="text" class="field-input ed-fallback-text" aria-label="TTS fallback text" placeholder="TTS fallback text" style="display:none; margin-top:6px;" value="${escapeHtml(action.fallbackText || action.action)}" maxlength="80">
 
         ${recordingBlockHtml(index, 'main', action)}
 

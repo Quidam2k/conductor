@@ -26,7 +26,7 @@
             --bg-elevated: #1f1f42;
             --text: #e8e6e3;
             --text-secondary: rgba(232, 230, 227, 0.7);
-            --text-dim: rgba(232, 230, 227, 0.4);
+            --text-dim: rgba(232, 230, 227, 0.6);
             --accent-blue: #5ba3ff;
             --accent-green: #34d399;
             --accent-gold: #f0b429;
@@ -252,7 +252,7 @@
 
     <h2>Anything else</h2>
     <div class="note">
-        <textarea id="freeform" rows="4" placeholder="Paste diagnostics here, or just tell us what happened."
+        <textarea id="freeform" aria-label="Diagnostic report notes" rows="4" placeholder="Paste diagnostics here, or just tell us what happened."
                   style="width:100%; font: inherit; font-size:15px; background:var(--bg); color:var(--text); border:1px solid var(--border); border-radius:6px; padding:10px;"></textarea>
     </div>
 
@@ -305,6 +305,7 @@ tests.forEach(test => {
     const note = document.createElement('input');
     note.type = 'text';
     note.placeholder = 'What happened? (optional)';
+    note.setAttribute('aria-label', 'What happened');
     note.addEventListener('input', updateCount);
     row.appendChild(note);
     test.appendChild(row);
