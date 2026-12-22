@@ -710,3 +710,316 @@ function badgeFromNumbers(numbers) {
     const pairs = [pair(numbers[0], numbers[1]), pair(numbers[2], numbers[3])];
     return { numbers, text: pairs[0].text + ', ' + pairs[1].text, pairs };
 }
+
+// ─── Event keys (organizer's phone) ─────────────────────────────────────────
+//
+// One key per event, in its own database. The private half leaves this file
+// only inside the locked backup (exportLocked). It is stored as raw bytes, so
+// even a whole record run through JSON.stringify shows nothing of it.
+
+const EVENT_KEY_DB_NAME = 'conductor-event-keys';
+const EVENT_KEY_DB_VERSION = 1;
+const EVENT_KEY_STORE = 'keys';
+
+const KEY_KEPT_AFTER_END_MS = 7 * DAY_MS;
+const KEY_KEPT_UNUSED_MS = 30 * DAY_MS;         // nothing signed yet, so no end known
+const KEY_KEPT_AFTER_USE_MS = 365 * DAY_MS;     // whatever end the scripts claim
+
+/** Passphrase letters: 32, without I, L, O and U, which are read as others. */
+const PASSPHRASE_LETTERS = 'ABCDEFGHJKMNPQRSTVWXYZ0123456789';
+const KEY_FILE_PREFIX = 'conductor-key1_';
+const MAX_KEY_FILE_CHARS = 200000;
+
+/** When a stored key is deleted, or null for one the organizer chose to keep. */
+function keyExpiresAt(record) {
+    if (record.keep) return null;
+    const ends = record.scripts.map(s => s.endsAt).filter(Number.isFinite);
+    if (!ends.length) return record.usedAt + KEY_KEPT_UNUSED_MS;
+    return Math.min(Math.max(...ends) + KEY_KEPT_AFTER_END_MS, record.usedAt + KEY_KEPT_AFTER_USE_MS);
+}
+
+function isKeyExpired(record, now) {
+    const at = keyExpiresAt(record);
+    return at !== null && at <= now;
+}
+
+/** What the page may see of a stored key: never the private half. */
+function publicKeyInfo(record) {
+    return {
+        key: record.key, name: record.name, createdAt: record.createdAt, keep: record.keep,
+        expiresAt: keyExpiresAt(record), backedUpAt: record.backedUpAt,
+        scripts: record.scripts.map(s => ({ id: s.id, revision: s.revision })),
+    };
+}
+
+/** @returns {Promise<{key, name, privateKey}>} signer for sealText */
+async function signerFor(record) {
+    const point = fromCodeText(record.key, 65);
+    const privateKey = await crypto.subtle.importKey('jwk', {
+        kty: 'EC', crv: 'P-256',
+        x: toCodeText(point.slice(1, 33)), y: toCodeText(point.slice(33)), d: toCodeText(new Uint8Array(record.secret)),
+    }, SIGN_KEY_TYPE, false, ['sign']);
+    return { key: record.key, name: record.name, privateKey };
+}
+
+/** Four groups of four letters: 80 bits. */
+function newPassphrase() {
+    const letters = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => PASSPHRASE_LETTERS[b & 31]).join('');
+    return letters.match(/.{4}/g).join('-');
+}
+
+/** Forgive case, spaces, dashes and look-alike letters when it is typed in. */
+function tidyPassphrase(typed) {
+    return String(typed).toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/O/g, '0').replace(/[IL]/g, '1');
+}
+
+/** Ask the browser not to clear this app's storage by itself. Some browsers ask
+ *  the person, so nothing may wait for the answer. */
+async function askToKeepStorage() {
+    try { return await navigator.storage.persist(); } catch (e) { return false; }
+}
+
+function openKeyDB() {
+    return new Promise((resolve, reject) => {
+        const req = indexedDB.open(EVENT_KEY_DB_NAME, EVENT_KEY_DB_VERSION);
+        req.onupgradeneeded = () => {
+            const db = req.result;
+            if (!db.objectStoreNames.contains(EVENT_KEY_STORE)) db.createObjectStore(EVENT_KEY_STORE, { keyPath: 'key' });
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+    });
+}
+
+/**
+ * The event keys held on this phone. Every method rejects when the browser
+ * offers no storage or no WebCrypto: the page then shares unsigned.
+ */
+function createEventKeys() {
+    /** @type {IDBDatabase|null} */
+    let db = null;
+    /** @type {Promise<IDBDatabase>|null} */
+    let opening = null;
+    /** Seals run one after another, or two presses at once would make two
+     *  different texts with one revision number. */
+    let sealing = Promise.resolve();
+
+    function ensureDB() {
+        if (db) return Promise.resolve(db);
+        if (!opening) {
+            opening = openKeyDB().then((d) => {
+                // Another tab clearing this phone must not wait for us.
+                d.onversionchange = () => { d.close(); if (db === d) db = null; };
+                db = d;
+                opening = null;
+                return d;
+            }, (e) => { opening = null; throw e; });
+        }
+        return opening;
+    }
+
+    /** Close the connection so the database can be deleted. Reopens on next use. */
+    async function close() {
+        if (opening) { try { await opening; } catch (e) { /* nothing to close */ } }
+        if (db) { db.close(); db = null; }
+    }
+
+    /** One transaction: `work` gets the store and may return a request whose
+     *  result is wanted. */
+    async function inStore(mode, work) {
+        const database = await ensureDB();
+        return new Promise((resolve, reject) => {
+            const tx = database.transaction(EVENT_KEY_STORE, mode);
+            const req = work(tx.objectStore(EVENT_KEY_STORE));
+            tx.oncomplete = () => resolve(req ? req.result : undefined);
+            tx.onerror = tx.onabort = () => reject(tx.error);
+        });
+    }
+
+    async function load(key) {
+        const record = await inStore('readonly', store => store.get(key));
+        if (!record || isKeyExpired(record, Date.now())) {
+            const err = new Error('This phone no longer holds the key for this event.');
+            err.code = 'NO_KEY';
+            throw err;
+        }
+        return record;
+    }
+
+    /** Change a stored key in one step; does nothing if it is gone by now. */
+    function change(key, edit) {
+        return inStore('readwrite', store => {
+            const req = store.get(key);
+            req.onsuccess = () => { if (req.result) { edit(req.result); store.put(req.result); } };
+        });
+    }
+
+    /**
+     * Make a key for a new event. The name is part of the badge, so it stays
+     * with the key for good.
+     * @param {string} name
+     * @returns {Promise<Object>} see publicKeyInfo
+     */
+    async function create(name) {
+        const pair = await crypto.subtle.generateKey(SIGN_KEY_TYPE, true, ['sign', 'verify']);
+        const { d } = await crypto.subtle.exportKey('jwk', pair.privateKey);
+        const now = Date.now();
+        const record = {
+            key: toCodeText(new Uint8Array(await crypto.subtle.exportKey('raw', pair.publicKey))),
+            name: cleanEventName(name),
+            secret: fromCodeText(d, 32).buffer,
+            createdAt: now, usedAt: now, keep: false, backedUpAt: null, scripts: [],
+        };
+        await inStore('readwrite', store => { store.put(record); });
+        askToKeepStorage(); // not awaited
+        return publicKeyInfo(record);
+    }
+
+    /** @returns {Promise<Object|null>} null when missing or expired */
+    async function get(key) {
+        const record = await inStore('readonly', store => store.get(key));
+        return record && !isKeyExpired(record, Date.now()) ? publicKeyInfo(record) : null;
+    }
+
+    async function list() {
+        const all = await inStore('readonly', store => store.getAll());
+        return all.filter(r => !isKeyExpired(r, Date.now())).map(publicKeyInfo);
+    }
+
+    /** Keep a key after its event, or let it expire again. */
+    function setKeep(key, keep) {
+        return change(key, record => { record.keep = !!keep; });
+    }
+
+    function remove(key) {
+        return inStore('readwrite', store => { store.delete(key); });
+    }
+
+    /** Delete expired keys. Call at launch. */
+    function purge(now = Date.now()) {
+        return inStore('readwrite', store => {
+            const req = store.getAll();
+            req.onsuccess = () => req.result.filter(r => isKeyExpired(r, now)).forEach(r => store.delete(r.key));
+        });
+    }
+
+    /**
+     * Sign a script with an event's key. Sharing the same words again gives the
+     * very same text back; changed words get the next revision number.
+     * @param {string} key
+     * @param {string} text - eventToText(event)
+     * @param {{scriptId?: string, afterRevision?: number}} [opts] - scriptId
+     *   from an earlier seal of this script; afterRevision: the revision being
+     *   edited, when that copy came from a co-organizer
+     * @returns {Promise<{text: string, scriptId: string, revision: number}>}
+     * @throws {Error} err.code 'NO_KEY' when the key is gone or expired
+     */
+    function seal(key, text, opts = {}) {
+        const result = sealing.then(() => sealNow(key, text, opts));
+        sealing = result.catch(() => {});
+        return result;
+    }
+
+    async function sealNow(key, text, { scriptId = newScriptId(), afterRevision = 0 }) {
+        const record = await load(key);
+        const signer = await signerFor(record);
+        const last = record.scripts.find(s => s.id === scriptId);
+        if (last && last.revision >= afterRevision) {
+            const again = joinSigned(bodyToSign(text, signer, { scriptId, ...last }), last.sig);
+            if ((await openScript(again)).state === 'signed') return { text: again, scriptId, revision: last.revision };
+        }
+        const revision = Math.max(last ? last.revision : 0, afterRevision) + 1;
+        const signedMinutes = Math.floor(Date.now() / MINUTE_MS);
+        const sealed = await sealText(text, signer, { scriptId, revision, signedMinutes });
+        const { event, problem, endsAt } = await openScript(sealed);
+        if (!event) throw new Error(problem);
+        await change(key, r => {
+            r.usedAt = Date.now();
+            r.scripts = r.scripts.filter(s => s.id !== scriptId);
+            r.scripts.push({ id: scriptId, revision, signedMinutes, sig: sealed.slice(-88, -2), endsAt });
+        });
+        return { text: sealed, scriptId, revision };
+    }
+
+    /**
+     * A locked copy of the key, to back up or to let a co-organizer sign too.
+     * Show the passphrase; it is not stored and cannot be recovered.
+     * @returns {Promise<{filename: string, text: string, passphrase: string}>}
+     */
+    async function exportLocked(key) {
+        const record = await load(key);
+        const passphrase = newPassphrase();
+        const inside = JSON.stringify({
+            key: record.key, name: record.name, secret: toCodeText(new Uint8Array(record.secret)),
+            createdAt: record.createdAt, scripts: record.scripts,
+        });
+        const text = KEY_FILE_PREFIX + await lockBytes(new TextEncoder().encode(inside), tidyPassphrase(passphrase));
+        await change(key, r => { r.backedUpAt = Date.now(); });
+        return { filename: 'conductor-event-key.txt', text, passphrase };
+    }
+
+    /**
+     * Take in a file made by exportLocked.
+     * @returns {Promise<Object>} see publicKeyInfo
+     * @throws {Error} with a plain sentence
+     */
+    async function importLocked(text, passphrase) {
+        const file = String(text).trim();
+        if (!file.startsWith(KEY_FILE_PREFIX) || file.length > MAX_KEY_FILE_CHARS) throw new Error('This is not a Conductor event key file.');
+        let bytes;
+        try {
+            bytes = await unlockBytes(file.slice(KEY_FILE_PREFIX.length), tidyPassphrase(passphrase), KDF_ROUNDS_V1F);
+        } catch (e) {
+            throw new Error(e.message === 'Wrong password' ? 'Wrong passphrase, or the file is damaged.' : 'This key file is damaged.');
+        }
+        const incoming = await readKeyFile(bytes);
+        const now = Date.now();
+        // The copy already here may be ahead; keep the later revision of each script.
+        await inStore('readwrite', store => {
+            const req = store.get(incoming.key);
+            req.onsuccess = () => {
+                const here = req.result;
+                const scripts = here ? here.scripts.slice() : [];
+                for (const s of incoming.scripts) {
+                    const i = scripts.findIndex(o => o.id === s.id);
+                    if (i < 0) scripts.push(s);
+                    else if (s.revision > scripts[i].revision) scripts[i] = s;
+                }
+                store.put({ ...(here || incoming), usedAt: now, scripts });
+            };
+        });
+        askToKeepStorage(); // not awaited
+        const info = await get(incoming.key);
+        if (!info) {
+            await remove(incoming.key);
+            throw new Error('This key has expired: its event ended more than 7 days ago.');
+        }
+        return info;
+    }
+
+    return { create, get, list, seal, setKeep, remove, purge, exportLocked, importLocked, close };
+}
+
+/** Check an unlocked key file field by field; it may come from anyone. */
+async function readKeyFile(bytes) {
+    try {
+        const data = JSON.parse(new TextDecoder().decode(bytes));
+        const secret = fromCodeText(data.secret, 32);
+        if (!fromCodeText(data.key, 65) || !secret || !isCleanEventName(data.name)) throw new Error('bad field');
+        const now = Date.now();
+        const record = {
+            key: data.key, name: data.name, secret: secret.buffer,
+            createdAt: Number.isFinite(data.createdAt) ? data.createdAt : now,
+            usedAt: now, keep: false, backedUpAt: now,
+            scripts: data.scripts.filter(s => SCRIPT_ID.test(s.id) && isWholeNumber(s.revision, MAX_REVISION) &&
+                isWholeNumber(s.signedMinutes, MAX_SIGNED_MINUTES) && fromCodeText(s.sig, 64) && Number.isFinite(s.endsAt))
+                .map(({ id, revision, signedMinutes, sig, endsAt }) => ({ id, revision, signedMinutes, sig, endsAt })),
+        };
+        // Both halves must belong together, or it would sign codes nobody can check.
+        const probe = '{"title":"","ev":{}}';
+        await sealText(probe, await signerFor(record), { scriptId: 'probe', revision: 1, signedMinutes: 1 });
+        return record;
+    } catch (e) {
+        throw new Error('This key file is damaged.');
+    }
+}
