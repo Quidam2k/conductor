@@ -16,7 +16,7 @@ let _audioContextProvider = null;
 /**
  * The take in progress. Its recorder events only ever touch their own take, so
  * a late event from an abandoned one cannot reach the next.
- * @type {{recorder: MediaRecorder, stream: MediaStream, chunks: Blob[],
+ * @type {{recorder: MediaRecorder, stream: MediaStream, chunks: Blob[], error: (Error|null),
  *         result: ({blob: Blob}|{error: Error}|null), waiter: (function()|null)}|null}
  */
 let _take = null;
@@ -27,8 +27,14 @@ let _startGen = 0;
 /** @type {string} 'idle' | 'recording' | 'stopping' */
 let _state = 'idle';
 
-/** How long stop() waits for a recorder that stopped without saying so. */
-const SILENT_STOP_WAIT_MS = 1000;
+/** The recorder instance that made the latest start(); only it can stop that take. */
+let _owner = null;
+
+/** How long stop() waits for a stop event before giving up on it. */
+const STOP_WAIT_MS = 2000;
+
+/** How long an errored recorder gets to hand over the audio it already has. */
+const ERROR_WAIT_MS = 500;
 
 // ─── Public API ──────────────────────────────────────────────────────────
 
@@ -51,17 +57,21 @@ function isVoiceRecorderSupported() {
 }
 
 /**
- * Factory: create a voice recorder instance.
+ * Factory: create a voice recorder instance. All instances share one microphone:
+ * starting one abandons whatever another was doing, and that one's `onReplaced`
+ * (if set) is called so its UI can go back to idle.
  * @returns {VoiceRecorder}
  */
 function createVoiceRecorder() {
-    return {
+    const instance = {
         isSupported: isVoiceRecorderSupported,
-        start: voiceRecorderStart,
-        stop: voiceRecorderStop,
-        cancel: voiceRecorderCancel,
-        getState: voiceRecorderGetState,
+        start: () => voiceRecorderStart(instance),
+        stop: () => voiceRecorderStop(instance),
+        cancel: () => voiceRecorderCancel(instance),
+        getState: () => voiceRecorderGetState(instance),
+        onReplaced: null,
     };
+    return instance;
 }
 
 /** Release the microphone behind a stream. */
@@ -74,6 +84,12 @@ function _stopTracks(stream) {
 /** The error for a take that was cancelled or replaced. Callers ignore it. */
 function _abortError() {
     return new DOMException('Recording cancelled', 'AbortError');
+}
+
+/** What a take has to show: its audio, or the error if an error left it none. */
+function _takeResult(take) {
+    const blob = new Blob(take.chunks, { type: take.recorder.mimeType });
+    return (take.error && blob.size === 0) ? { error: take.error } : { blob };
 }
 
 /** Record how a take ended, release its mic, and wake a waiting stop(). */
@@ -102,6 +118,22 @@ function _forceResetRecorder() {
     _finishTake(take, { error: _abortError() });
 }
 
+/** Drop any take or pending start and tell the instance that had it. */
+function _abandon(nextOwner) {
+    const previous = _owner;
+    const busy = _state !== 'idle';
+    _startGen++;
+    _forceResetRecorder();
+    if (busy && previous !== nextOwner && previous.onReplaced) {
+        try { previous.onReplaced(); } catch (e) { console.warn(e); }
+    }
+}
+
+/** Release the microphone no matter which instance holds it. */
+function releaseMicrophone() {
+    _abandon(null);
+}
+
 /**
  * Start recording from the user's microphone.
  * @returns {Promise<void>} Resolves when recording has begun.
@@ -109,11 +141,12 @@ function _forceResetRecorder() {
  *   stop(), cancel() or a newer start() arrived while access was still being
  *   asked for; nothing is recording and there is nothing to report.
  */
-async function voiceRecorderStart() {
+async function voiceRecorderStart(owner) {
     // A prior session may be left dangling (started-but-not-stopped, or a stop
     // that never fired its onstop). Recover instead of wedging the recorder.
-    _forceResetRecorder();
-    const gen = ++_startGen;
+    _abandon(owner);
+    _owner = owner;
+    const gen = _startGen;
     _state = 'recording';
 
     let stream = null;
@@ -124,16 +157,18 @@ async function voiceRecorderStart() {
 
         // Create MediaRecorder with MIME type negotiation
         const recorder = new MediaRecorder(stream, { mimeType: negotiateMimeType() });
-        const take = { recorder, stream, chunks: [], result: null, waiter: null };
+        const take = { recorder, stream, chunks: [], error: null, result: null, waiter: null };
 
         recorder.ondataavailable = (e) => {
             if (e.data.size > 0) take.chunks.push(e.data);
         };
         // Attached now, not in stop(): the browser can stop a recorder on its own.
-        recorder.onstop = () => {
-            _finishTake(take, { blob: new Blob(take.chunks, { type: recorder.mimeType }) });
+        recorder.onstop = () => _finishTake(take, _takeResult(take));
+        // The audio captured so far usually follows an error; wait for it.
+        recorder.onerror = (e) => {
+            take.error = (e && e.error) || new DOMException('Recording failed', 'UnknownError');
+            setTimeout(() => _finishTake(take, _takeResult(take)), ERROR_WAIT_MS);
         };
-        recorder.onerror = (e) => _finishTake(take, { error: e.error });
 
         recorder.start();
         _take = take;
@@ -150,9 +185,11 @@ async function voiceRecorderStart() {
  * Stop recording and return the recorded Blob.
  * @returns {Promise<Blob>} The recorded audio as a Blob.
  * @throws {Error} If not currently recording. An 'AbortError' means recording had
- *   not begun yet (permission still pending) or was cancelled; nothing to report.
+ *   not begun yet (permission still pending), was cancelled, or another instance
+ *   has the microphone; nothing to report.
  */
-async function voiceRecorderStop() {
+async function voiceRecorderStop(owner) {
+    if (owner !== _owner) throw _abortError();
     if (_state !== 'recording') {
         throw new Error('Cannot stop recording: not in recording state');
     }
@@ -180,13 +217,18 @@ async function voiceRecorderStop() {
 
         if (take.result) {
             take.waiter();
-        } else if (take.recorder.state !== 'inactive') {
-            take.recorder.stop();
-        } else {
-            // Already stopped by the browser; its stop event may still be queued.
-            timer = setTimeout(() => {
-                _finishTake(take, { blob: new Blob(take.chunks, { type: take.recorder.mimeType }) });
-            }, SILENT_STOP_WAIT_MS);
+            return;
+        }
+        // Some browsers never fire the stop event; don't wait on it forever.
+        timer = setTimeout(() => _finishTake(take, _takeResult(take)), STOP_WAIT_MS);
+        // Inactive already means the browser stopped it and the event is queued.
+        if (take.recorder.state !== 'inactive') {
+            try {
+                take.recorder.stop();
+            } catch (e) {
+                take.error = e;
+                _finishTake(take, _takeResult(take));
+            }
         }
     });
 }
@@ -197,7 +239,8 @@ async function voiceRecorderStop() {
  * microphone permission.
  * @returns {void}
  */
-function voiceRecorderCancel() {
+function voiceRecorderCancel(owner) {
+    if (owner !== _owner) return;
     _startGen++;
     _forceResetRecorder();
 }
@@ -206,8 +249,8 @@ function voiceRecorderCancel() {
  * Get current recording state.
  * @returns {'idle' | 'recording' | 'stopping'}
  */
-function voiceRecorderGetState() {
-    return _state;
+function voiceRecorderGetState(owner) {
+    return owner === _owner ? _state : 'idle';
 }
 
 // ─── Processing helpers ──────────────────────────────────────────────────────

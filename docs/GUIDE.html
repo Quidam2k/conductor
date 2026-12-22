@@ -410,7 +410,7 @@
         <h3 id="what-to-expect">What to Expect</h3>
         <p>After a successful import, you'll see:</p>
         <ul>
-<li>The pack name and description</li>
+<li>The pack name</li>
 <li>How many audio cues it contains</li>
 <li>If it includes any bundled events (demo scripts)</li>
 <li>A validation report showing which cues are covered</li>
@@ -613,7 +613,7 @@ Countdown: true      # event-level: all actions get a countdown by default
 <tr><td><code>events/</code></td><td>Bundled event scripts (JSON format)</td></tr>
 </table>
 </div>
-        <p>These are conventions, not requirements. The app finds files by the <code>file</code> path in each cue entry, so you could put everything in one folder if you wanted. But following the convention makes packs easier to understand and share.</p>
+        <p>These are conventions, not requirements. The app finds each cue's file by the path listed for it under <code>cues</code>, so you could put everything in one folder if you wanted. But following the convention makes packs easier to understand and share.</p>
         <h3 id="recording-tips">Recording Tips</h3>
         <ul>
 <li><strong>Cues short, clips any length</strong> — a spoken cue ("Freeze") works best at 1–3 seconds so it lands on the beat. Clips (music, murmur, full spoken lines) can run as long as you like and may overlap the next step</li>
@@ -647,7 +647,7 @@ Countdown: true      # event-level: all actions get a countdown by default
         <p>When you import a pack, the app checks:</p>
         <ul>
 <li>Is the manifest valid JSON with required fields?</li>
-<li>Do all cue <code>file</code> paths point to actual files in the zip?</li>
+<li>Does every path under <code>cues</code> point to a file in the zip?</li>
 <li>For bundled events: are all action cues covered by audio files?</li>
 </ul>
         <p>If something's missing, you'll see a warning with details about what's not covered. The event will still work — uncovered cues are just read by the robot voice.</p>
