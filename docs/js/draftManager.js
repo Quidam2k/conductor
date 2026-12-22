@@ -72,10 +72,6 @@ function draftIdbGetAll(db) {
     });
 }
 
-/** What the editor saves; anything else in a draft file is dropped. */
-const DRAFT_FIELDS = ['title', 'description', 'startDateTime', 'timezone', 'actions',
-    'repeatUntil', 'repeatCount', 'codaGapSeconds', 'defaultMode'];
-
 /**
  * Read an exported draft file.
  * @param {string} text
@@ -86,9 +82,8 @@ function parseDraftFile(text) {
     let raw;
     try { raw = JSON.parse(text); } catch (e) { return null; }
     if (!raw || !Array.isArray(raw.actions) || raw.timeline) return null;
-    const picked = {};
-    for (const f of DRAFT_FIELDS) if (f in raw) picked[f] = raw[f];
-    return validateDraft(picked).draft;
+    const { id, createdAt, lastModified, ...rest } = raw;
+    return validateDraft(rest).draft;
 }
 
 // ─── Draft Manager ──────────────────────────────────────────────────────────
