@@ -234,67 +234,87 @@ async function renderDraftList() {
     const section = $('drafts-section');
     const listEl = $('draft-list');
     try {
-        const drafts = await draftManager.listDrafts();
-        if (drafts.length === 0) {
-            listEl.innerHTML = '';
-            section.style.display = 'none';
-            return;
-        }
-        section.style.display = '';
+        const [drafts, keys] = await Promise.all([
+            draftManager.listDrafts(),
+            eventKeys.list().catch(() => []), // no key storage: the drafts still show
+        ]);
         listEl.innerHTML = '';
-        for (const draft of drafts) {
-            const card = document.createElement('div');
-            card.className = 'draft-card';
-            const modified = draft.lastModified
-                ? new Date(draft.lastModified).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
-                : '';
-            const actionCount = Array.isArray(draft.actions) ? draft.actions.length : 0; // always a number
-            card.innerHTML = `
-                <div class="draft-card-info">
-                    <div class="draft-card-title">${escapeHtml(draft.title || 'Untitled')}</div>
-                    <div class="draft-card-meta">${actionCount} action${actionCount !== 1 ? 's' : ''} &middot; ${escapeHtml(modified)}</div>
-                </div>
-                <div class="draft-card-actions">
-                    <button class="btn-small btn-primary draft-load-btn" data-draft-id="${escapeHtml(draft.id)}">Load</button>
-                    <button class="btn-small btn-outline draft-export-btn" data-draft-id="${escapeHtml(draft.id)}">Export</button>
-                    <button class="btn-small btn-outline draft-delete-btn" data-draft-id="${escapeHtml(draft.id)}" style="color:var(--accent-red); border-color:var(--accent-red);">Del</button>
-                </div>
-            `;
-            listEl.appendChild(card);
+        for (const group of groupByEvent(drafts, keys)) {
+            const cards = group.drafts.map(d => createDraftCard(d, !!group.id));
+            listEl.append(...(group.id ? [createEventGroup(group, cards)] : cards));
         }
+        section.style.display = (drafts.length || keys.length) ? '' : 'none';
     } catch {
         section.style.display = 'none';
     }
 }
 
+/** @param {boolean} inEvent - its event's own card has the "Add a script" button */
+function createDraftCard(draft, inEvent) {
+    const card = document.createElement('div');
+    card.className = 'draft-card';
+    const modified = draft.lastModified
+        ? new Date(draft.lastModified).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+        : '';
+    const actionCount = Array.isArray(draft.actions) ? draft.actions.length : 0; // always a number
+    const title = escapeHtml(draft.title || 'Untitled');
+    const button = (name, cls, label, does) =>
+        `<button class="btn-small ${cls} draft-${name}-btn" data-draft-id="${escapeHtml(draft.id)}" aria-label="${label}: ${does} ${title}">${label}</button>`;
+    card.innerHTML = `
+        <div class="draft-card-info">
+            <div class="draft-card-title">${title}</div>
+            <div class="draft-card-meta">${actionCount} action${actionCount !== 1 ? 's' : ''} &middot; ${escapeHtml(modified)}</div>
+        </div>
+        <div class="draft-card-actions">
+            ${button('load', 'btn-primary', 'Load', 'open')}
+            ${inEvent ? '' : button('add', 'btn-outline', 'Add a script', 'to the event of')}
+            ${button('copy', 'btn-outline', 'Copy', 'save a copy of')}
+            ${button('export', 'btn-outline', 'Export', 'save as a file')}
+            ${button('delete', 'btn-outline btn-warn', 'Del', 'delete')}
+        </div>
+    `;
+    return card;
+}
+
 async function loadDraft(id) {
     const saved = await draftManager.getDraft(id);
     if (!saved) return;
+    const note = saved.claims ? await settleClaims(saved) : '';
+    resetEditorState(); // nothing carries over from the last event edited
+    Object.assign(state.editor, editorFromDraft(saved), { note });
+    transitionTo('editor-info');
+    // Step 1 is filled in now: what "unchanged" means for a draft from before
+    // scripts were signed
+    if (state.editor.signing === 'old') state.editor.oldContent = draftContent(collectDraftFromEditor());
+}
+
+/** The editor fields a saved draft fills in. */
+function editorFromDraft(saved) {
     // Same allowlist a link gets: unknown fixed-choice values become defaults.
     const { draft } = validateDraft(saved);
-    resetEditorState(); // nothing carries over from the last event edited
-    state.editor.timeWindowSeconds = Number(draft.timeWindowSeconds) > 0 ? Number(draft.timeWindowSeconds) : null;
-    state.editor.draftId = draft.id;
-    state.editor.title = draft.title || '';
-    state.editor.description = draft.description || '';
-    state.editor.startDateTime = draft.startDateTime || '';
-    state.editor.timezone = draft.timezone || '';
-    state.editor.actions = (draft.actions || [])
-        .filter(a => a.action && a.action.trim())
-        .map(a => Object.assign({}, a));
-    state.editor.repeatUntil = draft.repeatUntil || '';
-    state.editor.repeatCount = draft.repeatCount || null;
-    state.editor.codaGapSeconds = draft.codaGapSeconds ?? null;
-    state.editor.defaultMode = (draft.defaultMode === 'clip') ? 'clip' : 'cue';
-    state.editor.leadIn = draft.leadIn || '';
-    state.editor.leadInAlone = !!draft.leadInAlone;
-    state.editor.editingIndex = -1;
-    state.editor.expandedIndex = -1;
-    transitionTo('editor-info');
+    return {
+        timeWindowSeconds: Number(draft.timeWindowSeconds) > 0 ? Number(draft.timeWindowSeconds) : null,
+        draftId: draft.id,
+        title: draft.title || '',
+        description: draft.description || '',
+        startDateTime: draft.startDateTime || '',
+        timezone: draft.timezone || '',
+        actions: (draft.actions || [])
+            .filter(a => a.action && a.action.trim())
+            .map(a => Object.assign({}, a)),
+        repeatUntil: draft.repeatUntil || '',
+        repeatCount: draft.repeatCount || null,
+        codaGapSeconds: draft.codaGapSeconds ?? null,
+        defaultMode: (draft.defaultMode === 'clip') ? 'clip' : 'cue',
+        leadIn: draft.leadIn || '',
+        leadInAlone: !!draft.leadInAlone,
+        ...eventFields(draft),
+        signing: draft.signing || 'old',
+    };
 }
 
 function collectDraftFromEditor() {
-    return {
+    const draft = {
         id: state.editor.draftId || null,
         title: $('ed-title') ? $('ed-title').value.trim() : state.editor.title,
         description: $('ed-description') ? $('ed-description').value.trim() : state.editor.description,
@@ -313,6 +333,21 @@ function collectDraftFromEditor() {
         leadIn: $('ed-lead-in') ? $('ed-lead-in').value.trim() : (state.editor.leadIn || ''),
         leadInAlone: $('ed-lead-in-alone') ? $('ed-lead-in-alone').checked : !!state.editor.leadInAlone,
     };
+    // An old draft is signed like any other once something in it changes
+    const { signing, oldContent } = state.editor;
+    if (signing === 'old' && oldContent && draftContent(draft) !== oldContent) state.editor.signing = 'on';
+    return draft;
+}
+
+/** Everything in a draft that a participant would notice, for comparing. */
+function draftContent(draft) {
+    const repeats = !!(draft.repeatUntil || draft.repeatCount);
+    return JSON.stringify([
+        draft.title, draft.description, draft.startDateTime, draft.timezone,
+        draft.repeatUntil, draft.repeatCount, repeats ? draft.codaGapSeconds ?? DEFAULT_CODA_GAP_SEC : null,
+        draft.timeWindowSeconds, draft.defaultMode, draft.leadIn, draft.leadInAlone,
+        [...draft.actions].sort((a, b) => a.offsetSeconds - b.offsetSeconds),
+    ]);
 }
 
 function saveDraftFromEditor() {
@@ -322,6 +357,9 @@ function saveDraftFromEditor() {
     // and a slow one cannot give its id to the next event being edited.
     const write = async () => {
         draft.id = editor.draftId || null;
+        // As they are now: sharing may have signed it while this save waited
+        Object.assign(draft, eventFields(editor));
+        if (editor.signing !== 'old') draft.signing = editor.signing;
         const saved = await draftManager.saveDraft(draft);
         editor.draftId = saved.id;
         showDraftSavedIndicator();
@@ -348,7 +386,7 @@ async function exportDraftUI(id) {
 }
 
 async function deleteDraftUI(id) {
-    if (!(await askConfirm('Delete this draft?', 'Delete'))) return;
+    if (!(await askConfirm('Delete this draft?' + await keyOutlivesDraft(id), 'Delete'))) return;
     await draftManager.deleteDraft(id);
     await renderDraftList();
 }

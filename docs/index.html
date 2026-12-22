@@ -925,13 +925,45 @@
         html.ios-tab .safe-bottom { height: calc(env(safe-area-inset-bottom, 0px) + 84px); }
 
         /* ─── Draft cards ─── */
-        .draft-card { background:var(--bg-surface); border:1px solid var(--border-subtle); border-radius:var(--radius); padding:12px; margin-bottom:8px; display:flex; align-items:center; gap:10px; box-shadow:0 2px 8px rgba(0,0,0,0.3); }
-        .draft-card-info { flex:1; min-width:0; }
+        .draft-card { background:var(--bg-surface); border:1px solid var(--border-subtle); border-radius:var(--radius); padding:12px; margin-bottom:8px; display:flex; flex-wrap:wrap; align-items:center; gap:10px; box-shadow:0 2px 8px rgba(0,0,0,0.3); }
+        .draft-card-info { flex:1 1 100%; min-width:0; }
         .draft-card-title { font-size:16px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
         .draft-card-meta { font-size:14px; color:var(--text-dim); }
-        .draft-card-actions { display:flex; gap:6px; flex-shrink:0; }
+        .draft-card-actions { display:flex; flex-wrap:wrap; gap:6px; }
         .draft-saved-indicator { font-size:14px; color:var(--accent-green); text-align:center; margin-top:4px; opacity:0; transition:opacity 0.3s; }
         .draft-saved-indicator.visible { opacity:1; }
+
+        /* ─── Events: signature card, share choices, event keys, grouped drafts ─── */
+        .ev-card, .ev-choices { background:var(--bg-surface); border:1px solid var(--border-medium); border-radius:var(--radius); padding:12px; display:flex; flex-direction:column; gap:8px; min-width:0; font-size:16px; line-height:1.4; text-align:left; }
+        .ev-choices { display:block; margin-bottom:4px; }
+        .ev-choices legend { padding:0 6px; color:var(--text-secondary); }
+        .ev-choice-list { max-height:260px; overflow-y:auto; }
+        .ev-choice-list label { display:flex; gap:10px; align-items:center; min-height:40px; cursor:pointer; }
+        .ev-choice-list input { width:20px; height:20px; flex:none; }
+        .ev-choice-list span, .ev-card p, .ev-card h3 { min-width:0; overflow-wrap:anywhere; }
+        .ev-name { font-size:18px; font-weight:600; }
+        .ev-badge { font-size:18px; line-height:1.9; }
+        .ev-pair { padding:4px 10px; border-radius:var(--radius-sm); font-weight:700; -webkit-box-decoration-break:clone; box-decoration-break:clone; }
+        .ev-announce { color:var(--accent-gold); }
+        .ev-signed { display:flex; flex-direction:column; gap:4px; }
+        .ev-buttons { display:flex; flex-wrap:wrap; gap:8px; }
+        .btn-warn { color:var(--accent-red); border-color:var(--accent-red); }
+        .share-event-parts { width:100%; max-width:420px; display:flex; flex-direction:column; gap:12px; }
+        #qr-display-canvas.moving { background:#fff; padding:12px; border-radius:8px; max-width:100%; }
+        .ek-body { flex:1; min-height:0; overflow-y:auto; padding:16px; display:flex; flex-direction:column; gap:16px; font-size:16px; line-height:1.45; }
+        .ek-body > * { flex-shrink:0; width:100%; max-width:560px; margin-left:auto; margin-right:auto; }
+        .ek-body section:not(.ev-card) { display:flex; flex-direction:column; gap:8px; }
+        .ek-body h3 { font-size:18px; }
+        .ek-body p:empty { display:none; }
+        .ek-body input[type="file"] { max-width:100%; font-size:16px; color:var(--text); }
+        .ek-passphrase-box { border:2px solid var(--accent-gold); border-radius:var(--radius-sm); padding:12px; display:flex; flex-direction:column; gap:8px; }
+        #ek-passphrase { font-family:ui-monospace, Consolas, monospace; font-size:22px; font-weight:700; letter-spacing:1px; user-select:text; -webkit-user-select:text; }
+        #ek-status { color:var(--accent-gold); }
+        .ed-event-note { font-size:16px; line-height:1.4; color:var(--accent-gold); }
+        .event-group { border:1px solid var(--border-medium); border-radius:var(--radius); padding:10px; margin-bottom:12px; }
+        .event-group-head { margin-bottom:10px; display:flex; flex-direction:column; gap:6px; }
+        .event-group-head h4 { font-size:17px; overflow-wrap:anywhere; }
+        .event-group .draft-card:last-child { margin-bottom:0; }
 
         /* ─── QR Scanner overlay ─── */
         .qr-overlay { position:fixed; inset:0; z-index:100; background:var(--bg); display:flex; flex-direction:column; }
@@ -1232,6 +1264,7 @@
         <div id="drafts-section" style="display:none;">
             <h3 style="font-size:16px; color:var(--text-dim); margin:16px 0 8px;">My Drafts</h3>
             <div id="draft-list"></div>
+            <button id="btn-event-keys" class="btn-outline btn-small">Event keys and backups</button>
         </div>
 
         <div class="separator">or</div>
@@ -1451,6 +1484,7 @@
         <span class="badge badge-editor">Step 1 of 3</span>
     </div>
     <div class="content" role="main">
+        <p id="ed-event-note" class="ed-event-note" role="status" style="display:none;"></p>
         <label class="field-label" for="ed-title">Event Title *</label>
         <input id="ed-title" class="field-input" type="text" placeholder="e.g. Flash Mob at Central Park" maxlength="80">
 
@@ -1598,6 +1632,29 @@
         </div>
 
         <div class="share-section">
+            <fieldset id="review-choices" class="ev-choices" style="display:none;">
+                <legend>What to share</legend>
+                <div class="ev-choice-list"></div>
+            </fieldset>
+            <div id="review-event" class="ev-card" role="group" aria-label="Signature" style="display:none;">
+                <p class="ev-line" role="status"></p>
+                <div class="ev-signed">
+                    <p class="ev-name"></p>
+                    <p class="ev-badge" role="status" aria-label="Badge"></p>
+                    <p class="ev-announce">Announce these four words where people already trust you.</p>
+                </div>
+                <div class="ev-name-field">
+                    <label class="field-label" for="review-event-name">Event name</label>
+                    <input id="review-event-name" class="field-input ev-name-input" type="text" maxlength="80">
+                    <div class="ev-name-error error-msg" role="alert"></div>
+                </div>
+                <label class="pwd-toggle ev-unsigned-row"><input type="checkbox" class="ev-unsigned"> Share unsigned</label>
+                <div class="ev-buttons">
+                    <button type="button" class="btn-outline btn-small ev-backup">Save a locked backup</button>
+                    <button type="button" class="btn-outline btn-small ev-key">Event key</button>
+                    <button type="button" class="btn-outline btn-small btn-warn ev-delete-key">Delete the key</button>
+                </div>
+            </div>
             <label class="pwd-toggle">
                 <input type="checkbox" id="chk-encrypt"> Password protect
             </label>
@@ -1607,7 +1664,7 @@
                 <div id="ed-pwd-error" style="color:var(--accent-red); font-size:16px; min-height:16px;"></div>
                 <p style="font-size:16px; color:var(--text-secondary); margin-top:6px;">Participants need the latest Conductor to open a password link.</p>
             </div>
-            <div id="share-feedback" class="share-feedback"></div>
+            <div id="share-feedback" class="share-feedback" role="status"></div>
             <button id="btn-show-qr" class="btn-outline">Share QR Code</button>
             <button id="btn-copy-code" class="btn-primary">Copy Event Code</button>
             <button id="btn-copy-link" class="btn-primary">Copy Shareable Link</button>
@@ -1618,6 +1675,7 @@
         <div style="flex:1"></div>
         <div style="display:flex; flex-direction:column; gap:10px; margin-top:16px;">
             <button id="btn-preview-from-editor" class="btn-green">Preview Event</button>
+            <button id="btn-add-script" class="btn-outline">Add Another Script to This Event</button>
             <button id="btn-ed-back2" class="btn-outline">Go Back</button>
         </div>
     </div>
@@ -1649,9 +1707,36 @@
         <button id="btn-qr-display-close" class="qr-close-btn" aria-label="Close QR display">&times;</button>
     </div>
     <div style="flex:1; min-height:0; overflow-y:auto; display:flex; flex-direction:column; align-items:center; justify-content:center; justify-content:safe center; gap:16px; padding:16px;">
+        <div class="share-event-parts">
+            <fieldset id="share-choices" class="ev-choices" style="display:none;">
+                <legend>What to share</legend>
+                <div class="ev-choice-list"></div>
+            </fieldset>
+        </div>
         <canvas id="qr-display-canvas"></canvas>
         <div id="qr-display-warning" style="font-size:16px; color:var(--accent-gold); text-align:center; display:none;"></div>
         <p style="font-size:16px; color:var(--text-dim); text-align:center;">Scan this QR code with another phone to share this event.</p>
+        <div class="share-event-parts">
+            <div id="share-event" class="ev-card" role="group" aria-label="Signature" style="display:none;">
+                <p class="ev-line" role="status"></p>
+                <div class="ev-signed">
+                    <p class="ev-name"></p>
+                    <p class="ev-badge" role="status" aria-label="Badge"></p>
+                    <p class="ev-announce">Announce these four words where people already trust you.</p>
+                </div>
+                <div class="ev-name-field">
+                    <label class="field-label" for="share-event-name">Event name</label>
+                    <input id="share-event-name" class="field-input ev-name-input" type="text" maxlength="80">
+                    <div class="ev-name-error error-msg" role="alert"></div>
+                </div>
+                <label class="pwd-toggle ev-unsigned-row"><input type="checkbox" class="ev-unsigned"> Share unsigned</label>
+                <div class="ev-buttons">
+                    <button type="button" class="btn-outline btn-small ev-backup">Save a locked backup</button>
+                    <button type="button" class="btn-outline btn-small ev-key">Event key</button>
+                    <button type="button" class="btn-outline btn-small btn-warn ev-delete-key">Delete the key</button>
+                </div>
+            </div>
+        </div>
         <div class="btn-row" style="max-width:320px; width:100%;">
             <button id="btn-qr-display-copy-link" class="btn-primary btn-small" style="flex:1;">Copy Link</button>
             <button id="btn-qr-display-web-share" class="btn-primary btn-small" style="flex:1;">Share via...</button>
@@ -1682,6 +1767,58 @@
             <button id="btn-qr-beam-smaller" class="btn-outline btn-small">Trouble scanning? Smaller frames</button>
         </div>
         <p style="font-size:16px; color:var(--text-dim); text-align:center; max-width:480px;">On the other phone, open Conductor and tap Scan QR Code, then hold its camera up to this screen until it says the transfer arrived.</p>
+    </div>
+</div>
+
+<!-- ════════════════════════════════════════════════════════════════════════ -->
+<!-- OVERLAY: Event key (organizer's keys, badges and backups)               -->
+<!-- ════════════════════════════════════════════════════════════════════════ -->
+<div id="event-key-overlay" class="qr-overlay" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="event-key-title">
+    <div class="qr-overlay-header">
+        <h2 id="event-key-title">Event keys</h2>
+        <button id="btn-event-key-close" class="qr-close-btn" aria-label="Close event keys">&times;</button>
+    </div>
+    <div id="event-key-body" class="ek-body">
+        <section id="ek-current" class="ev-card" aria-labelledby="ek-name">
+            <h3 id="ek-name" class="ev-name" tabindex="-1"></h3>
+            <p id="ek-badge" class="ev-badge" role="status" aria-label="Badge"></p>
+            <p>Announce these four words where people already trust you.</p>
+            <p id="ek-expiry"></p>
+            <label class="pwd-toggle"><input type="checkbox" id="ek-keep"> Keep this key longer</label>
+            <p>A locked backup lets you, or somebody organizing with you, sign from another phone. Anyone with the file and its passphrase can sign as this event.</p>
+            <p id="ek-backed-up"></p>
+            <div class="ev-buttons">
+                <button id="btn-ek-backup" type="button" class="btn-primary btn-small">Save a locked backup</button>
+                <button id="btn-ek-delete" type="button" class="btn-outline btn-small btn-warn">Delete this key</button>
+            </div>
+            <div id="ek-passphrase-box" class="ek-passphrase-box" style="display:none;">
+                <p id="ek-passphrase-title" tabindex="-1">Write this passphrase down now. It is shown once, and the file can&rsquo;t be opened without it.</p>
+                <p id="ek-passphrase"></p>
+                <button id="btn-ek-save-file" type="button" class="btn-primary btn-small">Save the file</button>
+            </div>
+        </section>
+        <p id="ek-missing"></p>
+        <button id="btn-ek-own-event" type="button" class="btn-outline btn-small">Make this script its own event</button>
+        <section id="ek-others" aria-labelledby="ek-others-title">
+            <h3 id="ek-others-title">Other events with a key here</h3>
+            <div id="ek-list" class="ev-buttons"></div>
+        </section>
+        <section aria-labelledby="ek-load-title">
+            <h3 id="ek-load-title">Load a locked backup</h3>
+            <p>From your other phone, or from somebody organizing with you.</p>
+            <label class="field-label" for="ek-file">Backup file</label>
+            <input type="file" id="ek-file" accept=".txt,text/plain">
+            <p id="ek-file-note"></p>
+            <label class="field-label" for="ek-load-passphrase">Its passphrase</label>
+            <input type="text" id="ek-load-passphrase" class="field-input" autocomplete="off" autocapitalize="characters" spellcheck="false">
+            <button id="btn-ek-load" type="button" class="btn-outline btn-small">Load the backup</button>
+        </section>
+        <p id="ek-status" role="status"></p>
+        <section aria-labelledby="ek-lost-title">
+            <h3 id="ek-lost-title">Lost the key?</h3>
+            <p>Share the script again. The app makes a new key and a new badge. Announce the new badge the way you announced the first one, and say that it replaces it.</p>
+        </section>
+        <button id="btn-ek-done" type="button" class="btn-primary">Done</button>
     </div>
 </div>
 
