@@ -277,7 +277,15 @@ function embeddedEventToEvent(embedded) {
     // Normalize timeline actions: pack events ship raw JSON without runtime
     // defaults like audioAnnounce/announceActionName. Without this, the
     // announceAction guard returns null on every tick and practice is silent.
-    const normalizedTimeline = timeline.map(a => createTimelineAction(a));
+    // Everything that plays keeps track of steps by id, so each needs its own:
+    // a second step with an id already used would go unsaid.
+    const usedIds = new Set();
+    const normalizedTimeline = timeline.map(a => {
+        const step = createTimelineAction(a);
+        if (usedIds.has(step.id)) step.id = generateId();
+        usedIds.add(step.id);
+        return step;
+    });
 
     return {
         id: uniqueId,

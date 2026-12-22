@@ -1,5 +1,5 @@
 const { test, expect } = require('@playwright/test');
-const { quiet, onScreen } = require('./fixtures/check-helpers');
+const { quiet, onScreen, sign, newSigner } = require('./fixtures/check-helpers');
 
 // A link can hold any value in any field. The preview must then show that
 // event in full or say that it cannot, never the words of the one before it,
@@ -134,4 +134,31 @@ test('the role on the Live and Practice briefing is this event\'s, not the last 
     };
     expect(await practise(FIRST)).toContain('first role');
     expect(await practise(event({ briefing: { exit: 'Gate' } }))).not.toContain('first role');
+});
+
+test('steps that share an id are all said, and the code itself goes on unchanged', async ({ page }) => {
+    const body = event({}, [{ id: 'dup', action: 'Wave' }, { id: 'dup', action: 'Bow' }, { id: 'own', action: 'Clap' }, { id: 'dup', action: 'Leave' }]);
+    await open(page, body);
+    const r = await page.evaluate(async () => {
+        const e = state.event;
+        const said = [];
+        const live = createAudioService();
+        live.setRobotCueId((style, text) => text);
+        live.setResourcePackResolver((cueId) => { said.push(cueId); return true; });
+        const meta = computeActionMeta(e.timeline, 10);
+        for (let now = e.timeline[0].timeMs - 15000; now < e.timeline[3].timeMs + 1000; now += 100) {
+            for (const a of e.timeline) live.announceAction(a, calculateTimeUntilPrecise(a, now), 10, 1, {}, 0, meta.get(a.id).groupStartFlag);
+        }
+        return { said, ids: e.timeline.map(a => a.id) };
+    });
+    expect(r.said).toEqual(['Get ready to wave', 'Wave!', 'Get ready to bow', 'Bow!', 'Get ready to clap', 'Clap!', 'Get ready to leave', 'Leave!']);
+    expect(new Set(r.ids).size).toBe(4);
+    expect([r.ids[0], r.ids[2]]).toEqual(['dup', 'own']);
+
+    // A signed text keeps its ids, and its signature
+    const mine = await newSigner();
+    const { text, code } = await sign(mine, {}, body);
+    await page.evaluate((c) => { location.hash = c; }, code);
+    await expect(page.locator('#code-status')).toHaveAttribute('data-status', 'first-seen');
+    expect(await page.evaluate(async () => originalText(decodeEvent(await getShareEncoded())))).toBe(text);
 });
