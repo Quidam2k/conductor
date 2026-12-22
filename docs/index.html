@@ -2028,6 +2028,8 @@ let enterGen = 0;
 // until the next transition to a shallow screen.
 let pendingSwReload = false;
 
+const isEditorScreen = (mode) => String(mode).startsWith('editor-');
+
 // Back-swipe guard: each screen transition pushes a history entry, so the
 // browser/OS back gesture walks back one screen instead of leaving the app.
 // Set while handling popstate so that navigation doesn't push again.
@@ -2043,6 +2045,16 @@ function transitionTo(newMode) {
         try { history.pushState({ screen: newMode }, ''); } catch (e) { /* file:// edge cases */ }
     }
     if (newMode !== state.mode) dismissConfirm();
+
+    // Step 1 is only saved by "Next". However else it is left (Cancel, Back,
+    // a link), keep what was typed as a draft.
+    if (state.mode === 'editor-info' && !isEditorScreen(newMode) && step1HasText()) {
+        keepStep1();
+        saveDraftFromEditor()
+            // The draft list may already be drawn without it
+            .then(() => { if (state.mode === 'input') renderDraftList(); })
+            .catch((e) => console.warn('Draft not saved:', e));
+    }
 
     // 1. Stop any running loops
     stopLoops();
@@ -2074,8 +2086,10 @@ function transitionTo(newMode) {
 
     // Deferred SW-update reload: safe now that we're on a shallow screen
     // (input/preview/packs/editor-info) — nothing time-critical is running.
-    if (pendingSwReload && (screenDepth[newMode] || 0) <= 1) {
-        location.reload();
+    if (pendingSwReload && (screenDepth[newMode] || 0) <= 1 && !isEditorScreen(newMode)) {
+        // Let a draft that is being written finish first
+        const reload = () => location.reload();
+        Promise.resolve(state.editor && state.editor.saving).then(reload, reload);
         return;
     }
 
@@ -4513,6 +4527,29 @@ function updateRepeatNote() {
     }
 }
 
+function step1HasText() {
+    return !!($('ed-title').value.trim() || $('ed-description').value.trim());
+}
+
+/** Copy Step 1 as typed, unchecked, into the editor state, for a draft. */
+function keepStep1() {
+    const ed = state.editor;
+    ed.title = $('ed-title').value.trim();
+    ed.description = $('ed-description').value.trim();
+    ed.startDateTime = $('ed-datetime').value;
+    ed.timezone = $('ed-timezone').value;
+    ed.defaultMode = ($('ed-default-mode').value === 'clip') ? 'clip' : 'cue';
+    ed.timeWindowSeconds = parseInt($('ed-time-window').value, 10) || null;
+
+    const repeatOn = $('ed-repeat-toggle').checked;
+    const countMode = $('ed-repeat-mode-count').checked;
+    const count = Number($('ed-repeat-count').value);
+    const coda = parseInt($('ed-coda').value, 10);
+    ed.repeatCount = (repeatOn && countMode && count >= 2) ? count : null;
+    ed.repeatUntil = (repeatOn && !countMode) ? $('ed-repeat-until').value : '';
+    ed.codaGapSeconds = (repeatOn && coda >= 0) ? coda : null;
+}
+
 function saveEditorInfo() {
     const title = $('ed-title').value.trim();
     const datetime = $('ed-datetime').value;
@@ -5896,6 +5933,7 @@ $('ed-action-list').addEventListener('click', (e) => {
         if (state.editor.expandedIndex === index) state.editor.expandedIndex = -1;
         else if (state.editor.expandedIndex > index) state.editor.expandedIndex--;
         renderEditorTimeline();
+        saveDraftFromEditor().catch(() => {});
         return;
     }
 
@@ -6754,6 +6792,8 @@ async function loadDraft(id) {
     if (!saved) return;
     // Same allowlist a link gets: unknown fixed-choice values become defaults.
     const { draft } = validateDraft(saved);
+    resetEditorState(); // nothing carries over from the last event edited
+    state.editor.timeWindowSeconds = Number(draft.timeWindowSeconds) > 0 ? Number(draft.timeWindowSeconds) : null;
     state.editor.draftId = draft.id;
     state.editor.title = draft.title || '';
     state.editor.description = draft.description || '';
@@ -6784,18 +6824,27 @@ function collectDraftFromEditor() {
         repeatUntil: state.editor.repeatUntil || '',
         repeatCount: state.editor.repeatCount || null,
         codaGapSeconds: state.editor.codaGapSeconds ?? null,
+        timeWindowSeconds: state.editor.timeWindowSeconds || null,
         defaultMode: $('ed-default-mode')
             ? (($('ed-default-mode').value === 'clip') ? 'clip' : 'cue')
             : (state.editor.defaultMode || 'cue'),
     };
 }
 
-async function saveDraftFromEditor() {
+function saveDraftFromEditor() {
+    const editor = state.editor;
     const draft = collectDraftFromEditor();
-    const saved = await draftManager.saveDraft(draft);
-    state.editor.draftId = saved.id;
-    showDraftSavedIndicator();
-    return saved;
+    // One at a time, so two quick saves of a new event cannot make two drafts,
+    // and a slow one cannot give its id to the next event being edited.
+    const write = async () => {
+        draft.id = editor.draftId || null;
+        const saved = await draftManager.saveDraft(draft);
+        editor.draftId = saved.id;
+        showDraftSavedIndicator();
+        return saved;
+    };
+    editor.saving = (editor.saving || Promise.resolve()).then(write, write);
+    return editor.saving;
 }
 
 function showDraftSavedIndicator(errorMsg) {
@@ -7066,8 +7115,16 @@ function syncRepeatModeInputs() {
     if (el) el.addEventListener('change', updateRepeatNote);
 });
 $('btn-ed-cancel').addEventListener('click', async () => {
-    const hasData = $('ed-title').value.trim() || $('ed-description').value.trim();
-    if (hasData && !(await askConfirm('Leave the editor? Your work so far is saved in Drafts.', 'Leave', 'Stay'))) return;
+    if (step1HasText()) {
+        if (!(await askConfirm('Leave the editor? Your work so far is saved in Drafts.', 'Leave', 'Stay'))) return;
+        keepStep1();
+        try {
+            await saveDraftFromEditor();
+        } catch (e) {
+            if (!(await askConfirm('This phone could not save the draft. Leave and lose what you typed?',
+                'Leave', 'Stay'))) return;
+        }
+    }
     transitionTo('input');
 });
 
@@ -7078,6 +7135,7 @@ $('btn-ed-next2').addEventListener('click', async () => {
     state.editor.actions = state.editor.actions.filter(a => a.action && a.action.trim());
     state.editor.editingIndex = -1;
     state.editor.expandedIndex = -1;
+    saveDraftFromEditor().catch(() => {});
     if (state.editor.actions.length === 0) {
         $('ed-timeline-error').textContent = 'Add at least one action.';
         return;
@@ -7725,7 +7783,8 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
             if (reloading) return;
             // Never yank the page out from under a running performance —
             // defer the reload until the user is back on a shallow screen.
-            if (state.mode === 'live' || state.mode === 'practice') {
+            // Nor from under an editor with unsaved typing in it.
+            if (state.mode === 'live' || state.mode === 'practice' || isEditorScreen(state.mode)) {
                 pendingSwReload = true;
                 return;
             }

@@ -3,10 +3,6 @@ const { test, expect } = require('@playwright/test');
 // An organizer's typed text, deleted rows and recordings must end up where the
 // app says they do.
 //
-// Marked fixme because the editor and My Voice changes are not written yet.
-// Remove each mark together with its fix.
-
-
 async function openNewEvent(page) {
     await page.goto('/');
     await page.click('#btn-create');
@@ -23,7 +19,7 @@ async function addSavedAction(page, text) {
     await expect(page.locator('.ed-action-edit')).toHaveCount(0);
 }
 
-test.fixme('Cancel then Leave keeps the Step 1 text in Drafts', async ({ page }) => {
+test('Cancel then Leave keeps the Step 1 text in Drafts', async ({ page }) => {
     await openNewEvent(page);
     await page.fill('#ed-title', 'Kept on leave');
     await page.click('#btn-ed-cancel');
@@ -31,7 +27,7 @@ test.fixme('Cancel then Leave keeps the Step 1 text in Drafts', async ({ page })
     await expect.poll(() => draftTitles(page)).toEqual(['Kept on leave']);
 });
 
-test.fixme('Cancel then Stay writes no draft', async ({ page }) => {
+test('Cancel then Stay writes no draft', async ({ page }) => {
     await openNewEvent(page);
     await page.fill('#ed-title', 'Still typing');
     await page.click('#btn-ed-cancel');
@@ -40,21 +36,21 @@ test.fixme('Cancel then Stay writes no draft', async ({ page }) => {
     expect(await draftTitles(page)).toEqual([]);
 });
 
-test.fixme('Back from Step 1 keeps the text in Drafts', async ({ page }) => {
+test('Back from Step 1 keeps the text in Drafts', async ({ page }) => {
     await openNewEvent(page);
     await page.fill('#ed-title', 'Kept on back');
     await page.goBack();
     await expect.poll(() => draftTitles(page)).toEqual(['Kept on back']);
 });
 
-test.fixme('leaving with both Step 1 boxes empty writes no draft', async ({ page }) => {
+test('leaving with both Step 1 boxes empty writes no draft', async ({ page }) => {
     await openNewEvent(page);
     await page.click('#btn-ed-cancel');
     await expect(page.locator('#screen-input')).toHaveClass(/active/);
     expect(await draftTitles(page)).toEqual([]);
 });
 
-test.fixme('a deleted timeline row stays deleted in the draft', async ({ page }) => {
+test('a deleted timeline row stays deleted in the draft', async ({ page }) => {
     await openNewEvent(page);
     await page.fill('#ed-title', 'Two rows');
     await page.click('#btn-ed-next1');
@@ -117,4 +113,16 @@ test.fixme('deleting My Voice says how many recordings will be erased', async ({
     await expect(page.locator('#app-confirm-msg')).toContainText('2 recorded cues');
     await page.click('#app-confirm-yes');
     await expect(page.locator('.pack-delete')).toHaveCount(0);
+});
+
+test('Step 1 settings are kept too when leaving', async ({ page }) => {
+    await openNewEvent(page);
+    await page.fill('#ed-title', 'With settings');
+    await page.selectOption('#ed-default-mode', 'clip');
+    await page.click('#ed-repeat-toggle');
+    await page.click('#ed-repeat-mode-count');
+    await page.fill('#ed-repeat-count', '5');
+    await page.goBack();
+    await expect.poll(() => page.evaluate(async () => (await draftManager.listDrafts())
+        .map(d => [d.defaultMode, d.repeatCount]))).toEqual([['clip', 5]]);
 });
