@@ -206,6 +206,33 @@ test('a locked backup carries on signing on another phone', async ({ page, brows
     await phone.context().close();
 });
 
+test('after opening the other organizer\'s code, the next copy is newer than theirs', async ({ page, browser }) => {
+    test.setTimeout(60000);
+    await h.newScript(page, { title: 'Shared work' });
+    const first = await h.openShared(page, await h.copyCode(page));
+    const backup = await saveBackup(page);
+    await h.goHome(page);
+    const draft = await exportDraft(page, 'Shared work');
+
+    const phone = await anotherPhone(browser);
+    await phone.evaluate(({ text, passphrase }) => eventKeys.importLocked(text, passphrase), backup);
+    await importDraft(phone, draft);
+    await phone.fill('#ed-description', 'Theirs');
+    await h.nextToReview(phone);
+    const code = await h.copyCode(phone);
+    const theirs = await h.openShared(phone, code);
+    expect(theirs).toMatchObject({ key: first.key, scriptId: first.scriptId });
+    await phone.context().close();
+
+    await page.evaluate((c) => { location.hash = c; }, code);
+    await h.onScreen(page, 'screen-preview');
+    await h.goHome(page);
+    await h.openDraft(page, 'Shared work');
+    await page.fill('#ed-description', 'Mine, later');
+    await h.nextToReview(page);
+    expect((await h.openShared(page, await h.copyCode(page))).revision).toBe(theirs.revision + 1);
+});
+
 test('Import Event File takes a locked backup too, on a phone that has nothing yet', async ({ page, browser }) => {
     await h.newScript(page, { title: 'Straight in' });
     const first = await h.openShared(page, await h.copyCode(page));

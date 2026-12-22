@@ -73,6 +73,7 @@ async function showDecoded(embedded, { lockedCode = null, reloadAs = null } = {}
     const gen = enterGen;
     const text = originalText(embedded);
     const opened = text === null ? unsignedCopy(embedded) : await openCode(text);
+    eventKeys.noteSeen(opened).catch(() => {}); // no storage: there are no keys either
     if (turn !== openTurn || gen !== enterGen) return false;
 
     if (opened.kind === 'several') {

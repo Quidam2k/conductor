@@ -837,8 +837,10 @@ const KEY_FILE_PREFIX = 'conductor-key1_';
 const MAX_KEY_FILE_CHARS = 200000;
 
 /** A backup may be older than codes already sent out. The next copy of each
- *  script skips this many revision numbers, so it does not look like an old one. */
+ *  script skips this many revision numbers, so it does not look like an old one,
+ *  and some more at random: two phones may start from the same backup. */
 const REVISIONS_SKIPPED_AFTER_IMPORT = 100;
+const MORE_REVISIONS_SKIPPED = 900;
 
 /** When a stored key is deleted, or null for one the organizer chose to keep. */
 function keyExpiresAt(record) {
@@ -1104,6 +1106,21 @@ function createEventKeys() {
         return answer(sealed, revision, endsAt);
     }
 
+    /**
+     * Take note of the revision numbers in a code signed with a key held here,
+     * so the next copy from this phone counts as newer than a co-organizer's.
+     * Never lowers a number.
+     * @param {Object} opened - openCode result; anything not 'signed' is ignored
+     */
+    async function noteSeen(opened) {
+        const scripts = signedScriptsIn(opened);
+        if (scripts.length) await change(opened.key, r => {
+            for (const { scriptId, revision } of scripts) {
+                if (revision > (r.taken.get(scriptId) || 0)) r.taken.set(scriptId, revision);
+            }
+        });
+    }
+
     /** Give out the next revision number. Read and written in one transaction,
      *  so two tabs can never sign different words under one number. */
     async function takeRevision(key, scriptId, after, isNew) {
@@ -1111,7 +1128,8 @@ function createEventKeys() {
             const last = r.scripts.find(s => s.id === scriptId);
             const highest = Math.max(last ? last.revision : 0, r.taken.get(scriptId) || 0);
             const skips = !isNew && r.sealedSinceImport && !r.sealedSinceImport.includes(scriptId);
-            const next = Math.max(highest + (skips ? REVISIONS_SKIPPED_AFTER_IMPORT : 0), after) + 1;
+            const skipped = skips ? REVISIONS_SKIPPED_AFTER_IMPORT + crypto.getRandomValues(new Uint16Array(1))[0] % MORE_REVISIONS_SKIPPED : 0;
+            const next = Math.max(highest + skipped, after) + 1;
             if (next > MAX_REVISION) return 0;
             r.taken.set(scriptId, next);
             if (r.sealedSinceImport) r.sealedSinceImport.push(scriptId);
@@ -1169,7 +1187,7 @@ function createEventKeys() {
         return info;
     }
 
-    return { create, get, list, seal, setKeep, remove, purge, exportLocked, importLocked, close };
+    return { create, get, list, seal, noteSeen, setKeep, remove, purge, exportLocked, importLocked, close };
 }
 
 /** Check an unlocked key file field by field; it may come from anyone. */

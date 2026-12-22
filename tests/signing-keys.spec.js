@@ -47,6 +47,12 @@ function everythingIn(value, seen = new Set()) {
 const spellings = (secret) => ['hex', 'base64', 'base64url', 'latin1'].map(f => Buffer.from(secret).toString(f).replace(/=+$/, ''))
     .concat([...Buffer.from(secret)].join(','));
 
+/** After a backup is read in, the next number is 101 to 1,000 above the last. */
+function expectSkipped(revision, from) {
+    expect(revision).toBeGreaterThanOrEqual(from + 101);
+    expect(revision).toBeLessThanOrEqual(from + 1000);
+}
+
 test('create, look up, sign, delete', async () => {
     const { app, keys, clock } = phone();
     const info = await keys.create('  Big\nMarch ');
@@ -179,12 +185,13 @@ test('a locked key file moves the key to another phone', async () => {
     expect(info).toMatchObject({ key, name: 'Big March', keep: false, scripts: [{ id: sealed.scriptId, revision: 1 }] });
     expect(await two.keys.seal(key, text(), { scriptId: sealed.scriptId })).toEqual(sealed);
     const next = await two.keys.seal(key, text({ title: 'Run' }), { scriptId: sealed.scriptId });
-    expect(await two.app('openCode')(next.text)).toMatchObject({ state: 'signed', key, revision: 102 });
+    expect(await two.app('openCode')(next.text)).toMatchObject({ state: 'signed', key, revision: next.revision });
+    expectSkipped(next.revision, 1);
 
     // An old backup never takes this phone back to an earlier revision.
     await two.keys.setKeep(key, true);
     await two.keys.importLocked(file.text, file.passphrase);
-    expect(await two.keys.get(key)).toMatchObject({ keep: true, scripts: [{ id: sealed.scriptId, revision: 102 }] });
+    expect(await two.keys.get(key)).toMatchObject({ keep: true, scripts: [{ id: sealed.scriptId, revision: next.revision }] });
 });
 
 test('a key file that is wrong, damaged, forged or too old', async () => {
@@ -305,16 +312,59 @@ test('after a backup is read in, each script skips ahead once', async () => {
     joined.noteSeen(await two.app('openCode')(newer.text), two.clock.now);
 
     const [v4, b2] = [await two.keys.seal(key, text({ title: 'v4' }), a), await two.keys.seal(key, text({ title: 'b2' }), b)];
-    expect([v4.revision, b2.revision]).toEqual([102, 101]);
+    expectSkipped(v4.revision, 1);
+    expectSkipped(b2.revision, 0);
     for (const s of [v4, b2]) expect(two.app('codeStatus')(await two.app('openCode')(s.text), joined.list(two.clock.now)).code).toBe('same-event');
-    expect((await two.keys.seal(key, text({ title: 'v5' }), a)).revision).toBe(103); // once
+    expect((await two.keys.seal(key, text({ title: 'v5' }), a)).revision).toBe(v4.revision + 1); // once
     expect((await two.keys.seal(key, text())).revision).toBe(1); // a brand new script has nothing to be behind
-    expect((await two.keys.seal(key, text({ title: 'x' }), { ...a, afterRevision: 500 })).revision).toBe(501);
+    expect((await two.keys.seal(key, text({ title: 'x' }), { ...a, afterRevision: 5000 })).revision).toBe(5001);
     // Once more for the next file, and the revision being edited still wins when higher.
     await two.keys.importLocked(file.text, file.passphrase);
-    expect((await two.keys.seal(key, text({ title: 'y' }), { ...a, afterRevision: 900 })).revision).toBe(901);
+    expect((await two.keys.seal(key, text({ title: 'y' }), { ...a, afterRevision: 9000 })).revision).toBe(9001);
     await two.keys.importLocked(file.text, file.passphrase);
-    expect((await two.keys.seal(key, text({ title: 'z' }), { ...a, afterRevision: 901 })).revision).toBe(1002);
+    expectSkipped((await two.keys.seal(key, text({ title: 'z' }), { ...a, afterRevision: 9001 })).revision, 9001);
+});
+
+test('two phones that start from one backup do not give out the same number', async () => {
+    const one = phone();
+    const { key } = await one.keys.create('E');
+    const id = { scriptId: 'aaaa2345' };
+    await one.keys.seal(key, text(), id);
+    const file = await one.keys.exportLocked(key);
+    const seen = new Set();
+    for (const random of [0, 7, 899]) { // what the phone's random numbers say
+        const crypto = { subtle: globalThis.crypto.subtle, getRandomValues: (a) => a.BYTES_PER_ELEMENT === 2 ? a.fill(random) : globalThis.crypto.getRandomValues(a) };
+        const other = phone({ crypto });
+        await other.keys.importLocked(file.text, file.passphrase);
+        seen.add((await other.keys.seal(key, text({ title: 'mine' }), id)).revision);
+    }
+    expect([...seen]).toEqual([102, 109, 1001]);
+});
+
+test('opening a co-organizer\'s code makes the next copy from this phone the newer one', async () => {
+    const [one, two] = [phone(), phone()];
+    const { key } = await one.keys.create('E');
+    const id = { scriptId: 'aaaa2345' };
+    await one.keys.seal(key, text(), id);
+    const file = await one.keys.exportLocked(key);
+    await two.keys.importLocked(file.text, file.passphrase);
+    const theirs = await two.keys.seal(key, text({ title: 'theirs' }), id);
+    const open = one.app('openCode');
+
+    // A changed text says nothing about numbers, and neither does another event's code
+    await one.keys.noteSeen(await open(theirs.text.replace('theirs', 'forged')));
+    const stranger = phone();
+    const other = await stranger.keys.create('E');
+    await one.keys.noteSeen(await open((await stranger.keys.seal(other.key, text(), { ...id, afterRevision: 70000 })).text));
+    expect((await one.keys.seal(key, text({ title: 'second' }), id)).revision).toBe(2);
+    expect(await one.keys.list()).toHaveLength(1);
+
+    await one.keys.noteSeen(await open(theirs.text));
+    const third = await one.keys.seal(key, text({ title: 'third' }), id);
+    expect(third.revision).toBe(theirs.revision + 1);
+    // An older code never lowers it
+    await one.keys.noteSeen(await open(theirs.text));
+    expect((await one.keys.seal(key, text({ title: 'fourth' }), id)).revision).toBe(third.revision + 1);
 });
 
 test('a key file never removes a key, shortens it or stops it signing', async () => {
@@ -339,7 +389,7 @@ test('a key file never removes a key, shortens it or stops it signing', async ()
 
     // Numbers beyond the limit are not taken over; at the limit, a new script still works.
     await read([claim(1e9, END), claim(1000001, END)]);
-    expect((await keys.seal(key, text({ title: 'z' }), id)).revision).toBe(601);
+    expectSkipped((await keys.seal(key, text({ title: 'z' }), id)).revision, 500);
     await read([claim(1000000, END)]);
     await expect(keys.seal(key, text({ title: 'z2' }), id)).rejects.toMatchObject({ code: 'REVISION_LIMIT' });
     await expect(keys.seal(key, text({ title: 'z2' }), { scriptId: 'fresh234', afterRevision: 1e9 })).rejects.toMatchObject({ code: 'REVISION_LIMIT' });

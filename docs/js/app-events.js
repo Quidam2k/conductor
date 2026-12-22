@@ -665,7 +665,7 @@ async function keyOutlivesDraft(id) {
 }
 
 /** How far ahead of this phone's own count a draft file may say its script is. */
-const MAX_REVISIONS_AHEAD = 1000;
+const MAX_REVISIONS_AHEAD = 2000;
 
 /**
  * Settle which event an imported draft belongs to. It keeps its event only if
