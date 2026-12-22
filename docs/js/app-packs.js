@@ -214,7 +214,7 @@ async function deletePackUI(packId) {
             ? await packManager.getSyntheticCueCount() : 0;
         const ok = recordings
             ? await askConfirm('Delete ' + recordings + ' recorded cue' + (recordings === 1 ? '' : 's')
-                + '? This cannot be undone. Share your voice pack first if you want a copy.', 'Delete', 'Keep')
+                + '? This cannot be undone. Share your voice pack first if you want a copy.', 'Delete', 'Keep', true)
             : await askConfirm('Delete this resource pack?', 'Delete');
         if (!ok) return;
         await packManager.deletePack(packId);

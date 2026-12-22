@@ -592,6 +592,33 @@ test('odd but harmless packs import with the odd parts tidied', async ({ page })
     expect(again).toBe(7);
 });
 
+test('a WAV and an MP3 with the same name keep their own sound in an exported zip', async ({ page }) => {
+    // A real WAV (which export turns into MP3) beside a file already called go.mp3.
+    const wav = Buffer.from(await page.evaluate(async () => {
+        const buf = new AudioBuffer({ length: 4410, sampleRate: 44100 });
+        buf.getChannelData(0).fill(0.1);
+        return [...new Uint8Array(encodeAudioBufferToWav(buf))];
+    }));
+    await importZip(page, packOf(manifestOf({ cues: { a: 'go.wav', b: 'go.mp3', c: 'go.wav' } }),
+        { name: 'go.wav', data: wav }, { name: 'go.mp3', data: Buffer.alloc(500, 7) }));
+    const r = await page.evaluate(async () => {
+        const [{ id }] = await packManager.listPacks();
+        const { cues } = (await packManager.peekPack(await packManager.exportPackZip(id))).manifest;
+        await packManager.importPack(await packManager.exportPackZip(id));
+        const db = await openPackDB();
+        const size = async (cue) => (await idbGet(db, 'audio', id + ':' + cue)).byteLength;
+        const sizes = { a: await size('a'), b: await size('b'), c: await size('c') };
+        db.close();
+        return { cues, sizes };
+    });
+    expect(r.cues.b).toBe('go.mp3');
+    expect(r.cues.a).toBe('go-2.mp3');
+    expect(r.cues.c).toBe('go-2.mp3');
+    expect(r.sizes.b).toBe(500);
+    expect(r.sizes.a).not.toBe(500);
+    expect(r.sizes.c).toBe(r.sizes.a);
+});
+
 test('two bundled events with the same name keep their own content', async ({ page }) => {
     const r = await importZip(page, packOf(
         manifestOf({ events: [{ file: '1.json', name: 'Same' }, { file: '2.json', name: 'Same' }] }), CUE,
