@@ -1262,6 +1262,7 @@
         <input type="file" id="pack-file-input" style="display:none;">
         <button id="btn-import-pack" class="btn-primary" style="margin-top:16px;">Import Pack (.zip)</button>
         <div id="import-status" class="import-status"></div>
+        <div id="storage-status" class="getting-started-hint"></div>
 
         <button id="btn-packs-back" class="btn-outline" style="margin-top:10px;">Go Back</button>
     </div>
@@ -1714,6 +1715,7 @@
         <div class="batch-teleprompter-text" id="batch-cue-text"></div>
         <div class="batch-progress" id="batch-progress"></div>
         <button id="btn-batch-record" class="batch-record-button btn-primary">🎤 Record</button>
+        <div class="ed-recording-hint">Recordings stay in this browser. A Home Screen app keeps its own, so record where you will use them.</div>
         <audio id="batch-preview-audio" class="batch-preview-audio" controls style="display:none;"></audio>
         <div class="batch-action-buttons" id="batch-action-buttons" style="display:none;">
             <button id="btn-batch-use" class="btn-primary">✓ Use & Next</button>
@@ -2177,8 +2179,14 @@ function readLoadedCode() {
     } catch (e) { return null; }
 }
 
+/** The event code in a shared link (all after its #); other text is unchanged. */
+function codeFromLink(text) {
+    const link = /^\s*(?:https?|file):\/\/[^\s#]*#(\S+)\s*$/i.exec(text);
+    return link ? link[1] : text;
+}
+
 function loadFromString(input, navigateOnSuccess) {
-    const trimmed = input.trim();
+    const trimmed = codeFromLink(input).trim();
     if (!trimmed) {
         $('input-error').textContent = 'Please paste an event code, JSON, or text-format event.';
         return false;
@@ -2481,7 +2489,7 @@ function handleBeamFrame(data) {
         $('qr-scan-title').textContent = 'Receiving…';
         $('qr-scan-status').textContent = 'Receiving…';
         // Rebuild the scanner at a higher scan rate — frames arrive at 5-10
-        // fps and every miss costs a loop; 5 scans/s can't keep up.
+        // fps and every miss costs another frame; 5 scans/s can't keep up.
         if (state.qrScanner) {
             try {
                 state.qrScanner.stop();
@@ -2495,6 +2503,21 @@ function handleBeamFrame(data) {
         }
     }
 
+    // Nothing may throw out of here: the scanner stops for good if it does.
+    try {
+        takeBeamFrame(data);
+    } catch (e) {
+        restartBeamReceive(e);
+    }
+}
+
+function restartBeamReceive(err) {
+    if (err) console.warn('Beam receive failed:', err);
+    $('qr-scan-status').textContent = 'Transfer failed — restarting. Keep the camera steady.';
+    state.beamDecoder = createBeamDecoder();
+}
+
+function takeBeamFrame(data) {
     const r = state.beamDecoder.addFrame(data);
 
     if (r.status === 'accepted' || r.status === 'duplicate') {
@@ -2505,12 +2528,15 @@ function handleBeamFrame(data) {
             'Receiving… ' + bar + ' ' + r.decoded + '/' + r.k + ' blocks (' + pct + '%)';
     } else if (r.status === 'rejected' && r.reason === 'mixed-payload') {
         $('qr-scan-status').textContent = 'Seeing two transfers — point at ONE phone’s screen';
+    } else if (r.reason === 'too-large') {
+        // Not restarted: the same transfer would only fail again
+        $('qr-scan-status').textContent =
+            'This transfer is too big for this app version. To receive another, close this and scan again.';
     } else if (r.status === 'error') {
         // Terminal decoder state (corrupted reassembly) — start over, keep scanning
-        $('qr-scan-status').textContent = 'Transfer failed — restarting. Keep the camera steady.';
-        state.beamDecoder = createBeamDecoder();
+        restartBeamReceive();
     } else if (r.status === 'complete') {
-        finishBeamReceive();
+        finishBeamReceive().catch(restartBeamReceive);
     }
     // other rejects (bad-header etc.): stray frame noise — keep the status as is
 }
@@ -2554,17 +2580,7 @@ function handleQRResult(data) {
         return;
     }
 
-    let code = data;
-
-    // If it's a URL, extract the hash fragment
-    try {
-        const url = new URL(data);
-        if (url.hash && url.hash.length > 1) {
-            code = url.hash.substring(1);  // Strip '#'
-        }
-    } catch {
-        // Not a URL — treat as raw code
-    }
+    const code = codeFromLink(data);
 
     // Encrypted event — close scanner, show password prompt
     if (isEncryptedCode(code)) {
@@ -4759,6 +4775,7 @@ function recordingBlockHtml(index, kind, action) {
             <div class="ed-recording-state-idle">
                 <button type="button" class="btn-primary btn-small ed-btn-record">🎤 Record</button>
                 <div class="ed-recording-hint">${idleHint}</div>
+                <div class="ed-recording-hint">Recordings stay in this browser. A Home Screen app keeps its own, so record where you will use them.</div>
             </div>
 
             <div class="ed-recording-state-recording">
@@ -5338,9 +5355,27 @@ function setBatchRecorderRecording(isRecording) {
 }
 
 /**
+ * Recordings live only in this browser's storage. Once there is one, ask the
+ * browser to keep it and, once per phone, offer to save a copy.
+ */
+async function protectRecordings() {
+    ensureDurableStorage();
+    const KEY = 'conductor-voice-copy-offered';
+    try {
+        if (localStorage.getItem(KEY)) return;
+        localStorage.setItem(KEY, '1');
+    } catch (e) { return; } // cannot remember the answer, so do not nag
+    if (await askConfirm('Save a copy of your voice pack now? Your recordings are only in this browser, ' +
+        'and it can clear them. You can do this later from the Review step.', 'Share', 'Later')) {
+        await shareVoicePackZip();
+    }
+}
+
+/**
  * Close the batch recorder overlay and return to editor.
  */
 function closeBatchRecorder() {
+    const saved = _batchRecorderState.saved;
     const overlay = $('batch-recorder-overlay');
     overlay.style.display = 'none';
 
@@ -5364,6 +5399,7 @@ function closeBatchRecorder() {
 
     // Re-render to update UI
     renderEditorTimeline();
+    if (saved) protectRecordings();
 }
 
 // Wire batch recorder buttons — the whole script, or just the actions that
@@ -5453,6 +5489,7 @@ $('btn-batch-use').addEventListener('click', async () => {
             if (!action.freshTake) propagateCueToDuplicates(step.index);
         }
 
+        state_local.saved = true;
         advanceBatchRecorder();
     } catch (err) {
         $('batch-error-msg').textContent = err.message;
@@ -5681,6 +5718,7 @@ $('ed-action-list').addEventListener('click', (e) => {
                     await packManager.saveSyntheticCue('prep-lead', processed.audioBuffer);
                     updateRecordingSectionState(section, 'recorded');
                     saveDraftFromEditor().catch(() => {});
+                    protectRecordings();
                 } catch (err) {
                     updateRecordingSectionState(section, 'error', err.message);
                 }
@@ -5744,6 +5782,7 @@ $('ed-action-list').addEventListener('click', (e) => {
 
                 // Trigger draft save
                 saveDraftFromEditor().catch(() => {});
+                protectRecordings();
             } catch (err) {
                 updateRecordingSectionState(section, 'error', err.message);
             }
@@ -6381,34 +6420,36 @@ async function buildBundledHTML(encoded) {
     return html;
 }
 
+/** Offer a file to the share sheet, or download it. True if it was downloaded. */
+async function shareOrDownload(file) {
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        try {
+            await navigator.share({ files: [file] });
+            return false;
+        } catch (e) {
+            if (e.name === 'AbortError') return false; // closed the share sheet
+            // Refused, e.g. preparing the file outlasted the tap: download it
+        }
+    }
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(file);
+    a.download = file.name;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(a.href);
+    return true;
+}
+
 async function shareVoicePackZip(triggerBtn) {
     const origText = triggerBtn ? triggerBtn.textContent : '';
     if (triggerBtn) { triggerBtn.disabled = true; triggerBtn.textContent = 'Preparing...'; }
     try {
         const zipBuffer = await packManager.exportSyntheticPackZip();
-        const filename = 'my-voice-pack.zip';
-        const file = new File([zipBuffer], filename, { type: 'application/zip' });
-
-        // Try native file sharing
-        if (navigator.canShare && navigator.canShare({ files: [file] })) {
-            await navigator.share({ files: [file] });
-            return;
-        }
-
-        // Fallback: blob download
-        const blob = new Blob([zipBuffer], { type: 'application/zip' });
-        const a = document.createElement('a');
-        a.href = URL.createObjectURL(blob);
-        a.download = filename;
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-        URL.revokeObjectURL(a.href);
-        showShareFeedback('Download started!');
+        const file = new File([zipBuffer], 'my-voice-pack.zip', { type: 'application/zip' });
+        if (await shareOrDownload(file)) showShareFeedback('Download started!');
     } catch (e) {
-        if (e.name !== 'AbortError') {
-            showShareFeedback('Share failed — ' + (e.message || 'could not export pack.'));
-        }
+        showShareFeedback('Share failed — ' + (e.message || 'could not export pack.'));
     } finally {
         if (triggerBtn) { triggerBtn.disabled = false; triggerBtn.textContent = origText; }
     }
@@ -6497,6 +6538,11 @@ async function renderPackManager() {
     listEl.innerHTML = '';
     packEventsMap.clear();
     hideBanner('packs-banner');
+    ensureDurableStorage(false).then(kept => {
+        $('storage-status').textContent = kept ? 'Storage: this browser has agreed to keep your packs and recordings.'
+            : (kept === null ? 'Storage: this browser does not say if it keeps recordings.' : 'Storage: not guaranteed.') +
+              ' Save a copy of your voice pack from the editor’s Review step.';
+    });
 
     const packs = await packManager.listPacks();
 
@@ -6556,23 +6602,54 @@ async function renderPackManager() {
     }
 }
 
-async function importPackFromFile(file) {
-    const statusEl = $('import-status');
+/**
+ * The one way in for a pack a person picked or received. Replacing an installed
+ * pack asks first; Update voices (installHostedPack) does not, on purpose.
+ */
+async function importPackFromFile(file, statusEl = $('import-status')) {
     statusEl.className = 'import-status progress';
     statusEl.textContent = 'Reading file...';
 
+    // The locked-screen track was made from the packs as they were at the start.
+    const refuseWhileLive = () => {
+        if (state.mode === 'live') throw new Error('Finish the live event before changing packs.');
+    };
+
     try {
+        refuseWhileLive();
+        if (file.size > RPM_MAX_PACK_BYTES) {
+            throw new Error('This file is too large to be a resource pack (max 100 MB).');
+        }
         const arrayBuffer = await file.arrayBuffer();
 
-        // Peek at manifest to check for existing pack
-        const peekBuf = arrayBuffer.slice(0);
-        const tempManifest = await packManager.peekManifest(peekBuf);
-        const wasInstalled = tempManifest && await packManager.hasPack(tempManifest.id);
+        const incoming = await packManager.peekManifest(arrayBuffer);
+        const wasInstalled = incoming && await packManager.getPackInfo(incoming.id);
+        if (wasInstalled) {
+            const cues = (n) => n + (n === 1 ? ' cue' : ' cues');
+            const had = cues(wasInstalled.cueCount);
+            const gets = cues(Object.keys(incoming.cues).length);
+            // Every shared voice pack carries its maker's id, so an old copy of
+            // your own can come back from a friend.
+            const mine = incoming.id === packManager.getSyntheticPackId();
+            const yes = await askConfirm(mine
+                ? `This is a copy of your own voice pack. Replacing deletes your recordings on this phone (${had}) ` +
+                  `and puts this copy (${gets}) in their place.`
+                : `Replace "${wasInstalled.name}" (${had}) with "${incoming.name}" (${gets})? ` +
+                  'Its sounds will change for every event that uses it.',
+            mine ? 'Delete mine' : 'Replace', mine ? 'Keep mine' : 'Keep existing');
+            if (!yes) {
+                statusEl.className = 'import-status';
+                statusEl.textContent = 'Kept the installed copy.';
+                return;
+            }
+            refuseWhileLive();
+        }
 
-        const { manifest, validation } = await packManager.importPackWithValidation(arrayBuffer, (msg) => {
-            statusEl.textContent = msg;
-        });
-        await packManager.ensurePackLoaded(manifest.id);
+        const { manifest, validation, missingCues, badEvents } =
+            await packManager.importPackWithValidation(arrayBuffer, (msg) => {
+                statusEl.textContent = msg;
+            });
+        const loaded = await packManager.ensurePackLoaded(manifest.id);
 
         const cueCount = Object.keys(manifest.cues).length;
         let summary = wasInstalled
@@ -6583,27 +6660,34 @@ async function importPackFromFile(file) {
 
         renderPackManager();
 
-        if (validation && validation.uncovered.length > 0) {
-            statusEl.className = 'import-status warning';
-            const warns = validation.uncovered;
-            let msg = summary + '\n\n';
-            msg += `\u26A0 ${warns.length} action${warns.length === 1 ? '' : 's'} will fall back to TTS:\n`;
-            for (const w of warns.slice(0, 5)) {
-                msg += `  \u2022 "${w.action}" (${w.event} @ ${w.time})\n`;
-            }
-            if (warns.length > 5) {
-                msg += `  ... and ${warns.length - 5} more`;
-            }
-            statusEl.textContent = msg;
-            statusEl.style.whiteSpace = 'pre-wrap';
-        } else {
-            statusEl.className = 'import-status success';
-            statusEl.textContent = summary;
-            if (validation) {
-                statusEl.textContent += ` \u2014 all ${validation.total} actions covered`;
-            }
+        // The first few of a list, one per line
+        const some = (items) => items.slice(0, 5).map(t => `  \u2022 ${t}\n`).join('') +
+            (items.length > 5 ? `  ... and ${items.length - 5} more\n` : '');
+        let problems = '';
+        if (missingCues.length > 0) {
+            problems += `\u26A0 ${missingCues.length} cue${missingCues.length === 1 ? ' has' : 's have'} no audio file in this pack:\n` + some(missingCues);
         }
+        if (loaded.reason === 'too-much-audio') {
+            problems += `\u26A0 This pack holds more audio than a phone can keep ready. Only ${loaded.decoded} of ${cueCount} cues will play from it.\n`;
+        } else if (loaded.failed > 0) {
+            problems += `\u26A0 ${loaded.failed} audio file${loaded.failed === 1 ? '' : 's'} could not be played on this phone.\n`;
+        }
+        if (badEvents.length > 0) {
+            problems += `\u26A0 ${badEvents.length} bundled event${badEvents.length === 1 ? '' : 's'} could not be read:\n` + some(badEvents);
+        }
+        if (validation && validation.uncovered.length > 0) {
+            const warns = validation.uncovered;
+            problems += `\u26A0 ${warns.length} action${warns.length === 1 ? '' : 's'} will fall back to TTS:\n` +
+                some(warns.map(w => `"${w.action}" (${w.event} @ ${w.time})`));
+        }
+
+        statusEl.className = 'import-status ' + (problems ? 'warning' : 'success');
+        statusEl.style.whiteSpace = 'pre-wrap';
+        statusEl.textContent = problems
+            ? summary + '\n\n' + problems.trimEnd()
+            : summary + (validation ? ` \u2014 all ${validation.total} actions covered` : '');
     } catch (e) {
+        renderPackManager().catch(() => {}); // the list as it is, whatever failed
         statusEl.className = 'import-status error';
         statusEl.textContent = (e && e.name === 'QuotaExceededError')
             ? 'Storage full — delete a resource pack or an old draft to free space, then try again.'
@@ -6654,6 +6738,7 @@ async function renderDraftList() {
                 </div>
                 <div class="draft-card-actions">
                     <button class="btn-small btn-primary draft-load-btn" data-draft-id="${escapeHtml(draft.id)}">Load</button>
+                    <button class="btn-small btn-outline draft-export-btn" data-draft-id="${escapeHtml(draft.id)}">Export</button>
                     <button class="btn-small btn-outline draft-delete-btn" data-draft-id="${escapeHtml(draft.id)}" style="color:var(--accent-red); border-color:var(--accent-red);">Del</button>
                 </div>
             `;
@@ -6720,6 +6805,13 @@ function showDraftSavedIndicator(errorMsg) {
     el.style.color = errorMsg ? 'var(--accent-red)' : '';
     el.classList.add('visible');
     setTimeout(() => el.classList.remove('visible'), errorMsg ? 4000 : 1500);
+}
+
+async function exportDraftUI(id) {
+    const text = await draftManager.exportDraft(id);
+    if (!text) return;
+    const name = sanitizeFilename(String(JSON.parse(text).title || 'draft')) + '-draft.json';
+    await shareOrDownload(new File([text], name, { type: 'application/json' }));
 }
 
 async function deleteDraftUI(id) {
@@ -6791,7 +6883,12 @@ $('btn-import-event').addEventListener('click', () => {
 $('event-file-input').addEventListener('change', (e) => {
     const file = e.target.files[0];
     if (file) {
-        file.text().then(text => {
+        file.text().then(async text => {
+            const draft = parseDraftFile(text);
+            if (draft) { // an exported draft goes back to the editor, as a new draft
+                await loadDraft((await draftManager.saveDraft(draft)).id);
+                return;
+            }
             if (loadFromString(text)) {
                 state.previewReturnTo = 'input';
                 transitionTo('preview');
@@ -7026,6 +7123,11 @@ $('draft-list').addEventListener('click', (e) => {
         loadDraft(loadBtn.dataset.draftId);
         return;
     }
+    const exportBtn = e.target.closest('.draft-export-btn');
+    if (exportBtn) {
+        exportDraftUI(exportBtn.dataset.draftId);
+        return;
+    }
     const delBtn = e.target.closest('.draft-delete-btn');
     if (delBtn) {
         deleteDraftUI(delBtn.dataset.draftId);
@@ -7100,6 +7202,7 @@ const beamSender = {
     payloadType: 'pack',// 'pack' | 'event'
     noun: 'pack',       // word shown in status/help ("pack" or "event")
     timerId: null,
+    repairing: false,   // first pass done, status line says so
     fps: 5,
     blockSize: 900,
 };
@@ -7204,6 +7307,7 @@ function startBeamLoop() {
     const kb = Math.max(1, Math.round(beamSender.payload.length / 1024));
     $('qr-beam-status').textContent =
         'Sending ' + beamSender.packName + ' — ' + kb + ' KB in ' + beamSender.encoder.k + ' blocks';
+    beamSender.repairing = false;
     $('qr-beam-canvas').style.display = '';
     renderBeamFrame();
     beamSender.timerId = setInterval(renderBeamFrame, Math.round(1000 / beamSender.fps));
@@ -7230,7 +7334,14 @@ function renderBeamFrame() {
         background: '#ffffff',
         size: Math.min(Math.floor(Math.min(window.innerWidth, window.innerHeight) * 0.9), 480),
     }, $('qr-beam-canvas'));
-    $('qr-beam-progress').style.width = Math.round(enc.cyclePosition() * 100) + '%';
+    // The bar fills over the first pass. After that every frame is a new repair
+    // frame, sent until the other phone has enough.
+    const sent = enc.cyclePosition();
+    $('qr-beam-progress').style.width = Math.round(sent * 100) + '%';
+    if (sent === 1 && !beamSender.repairing) {
+        beamSender.repairing = true;
+        $('qr-beam-status').textContent += '. Sending extra frames until the other phone has it all.';
+    }
 }
 
 function closeBeamOverlay() {
@@ -7459,30 +7570,9 @@ $('btn-import-pack-quick').addEventListener('click', () => {
 $('pack-file-input-quick').addEventListener('change', async (e) => {
     const file = e.target.files[0];
     if (!file) return;
-    const statusEl = $('import-status-quick');
-    statusEl.className = 'import-status progress';
-    statusEl.textContent = 'Reading file...';
-    try {
-        const arrayBuffer = await file.arrayBuffer();
-        const peekBuf = arrayBuffer.slice(0);
-        const tempManifest = await packManager.peekManifest(peekBuf);
-        const wasInstalled = tempManifest && await packManager.hasPack(tempManifest.id);
-        const { manifest, validation } = await packManager.importPackWithValidation(arrayBuffer, (msg) => {
-            statusEl.textContent = msg;
-        });
-        await packManager.ensurePackLoaded(manifest.id);
-        const cueCount = Object.keys(manifest.cues).length;
-        let summary = wasInstalled
-            ? `Updated "${manifest.name}" (${cueCount} cues)`
-            : `Imported "${manifest.name}" (${cueCount} cues)`;
-        statusEl.className = 'import-status success';
-        statusEl.textContent = summary;
-        updateInputLayout();
-    } catch (err) {
-        statusEl.className = 'import-status error';
-        statusEl.textContent = err.message || 'Import failed.';
-    }
-    e.target.value = '';
+    e.target.value = ''; // reset so same file can be re-imported
+    await importPackFromFile(file, $('import-status-quick'));
+    updateInputLayout();
 });
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -7569,6 +7659,11 @@ window.addEventListener('popstate', (e) => {
         historyNavigating = false;
     }
 });
+
+// Once this phone holds a pack or a draft, ask the browser to keep it.
+Promise.all([packManager.listPacks(), draftManager.listDrafts()])
+    .then(([packs, drafts]) => { if (packs.length || drafts.length) ensureDurableStorage(); })
+    .catch(() => {}); // storage unavailable: nothing to keep
 
 /**
  * After a reload, put back the event this tab had loaded (see LOADED_KEY) on

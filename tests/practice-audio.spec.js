@@ -38,6 +38,8 @@ async function waitForScreen(page, screenId) {
 /** Media stubs for the recorder flow (same pattern as voice-recording.spec.js). */
 async function addMediaStub(page) {
     await page.addInitScript(() => {
+        // The one-time "save a copy" offer has its own spec (pack-import-ui)
+        localStorage.setItem('conductor-voice-copy-offered', '1');
         function buildTestWav() {
             const sampleRate = 24000;
             const samples = Math.floor(sampleRate * 0.5);

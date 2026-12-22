@@ -5,6 +5,7 @@
  * - Save/update drafts (upsert with auto-generated IDs)
  * - List all drafts sorted by lastModified (newest first)
  * - Get/delete individual drafts
+ * - Export a draft as text and read one back
  *
  * Draft data stores editor state format (not EmbeddedEvent),
  * so loading a draft populates the editor directly.
@@ -31,7 +32,13 @@ function openDraftDB() {
                 db.createObjectStore(DRAFT_STORE, { keyPath: 'id' });
             }
         };
-        req.onsuccess = () => resolve(req.result);
+        // Another tab still holds an older version of the database open
+        let blocked = false;
+        req.onblocked = () => {
+            blocked = true;
+            reject(new Error('Close other Conductor tabs, then reload.'));
+        };
+        req.onsuccess = () => { if (blocked) req.result.close(); else resolve(req.result); };
         req.onerror = () => reject(req.error);
     });
 }
@@ -63,6 +70,20 @@ function draftIdbGetAll(db) {
         req.onsuccess = () => resolve(req.result);
         req.onerror = () => reject(req.error);
     });
+}
+
+/**
+ * Read an exported draft file.
+ * @param {string} text
+ * @returns {Object|null} A checked draft with no id, so saving it never replaces
+ *          one already on this phone; null if the text is not a draft file
+ */
+function parseDraftFile(text) {
+    let raw;
+    try { raw = JSON.parse(text); } catch (e) { return null; }
+    if (!raw || !Array.isArray(raw.actions) || raw.timeline) return null;
+    const { id, createdAt, lastModified, ...rest } = raw;
+    return validateDraft(rest).draft;
 }
 
 // ─── Draft Manager ──────────────────────────────────────────────────────────
@@ -136,7 +157,8 @@ function createDraftManager() {
         return new Promise((resolve, reject) => {
             const tx = database.transaction(DRAFT_STORE, 'readwrite');
             tx.oncomplete = () => resolve(toSave);
-            tx.onerror = () => reject(tx.error);
+            // "abort", not "error": a full disk may only fire the first
+            tx.onabort = () => reject(tx.error || new Error('Could not save on this phone'));
             tx.objectStore(DRAFT_STORE).put(toSave);
         });
     }
@@ -163,6 +185,16 @@ function createDraftManager() {
     }
 
     /**
+     * A saved draft as JSON text, in the shape it is stored.
+     * @param {string} id
+     * @returns {Promise<string|null>}
+     */
+    async function exportDraft(id) {
+        const draft = await getDraft(id);
+        return draft && JSON.stringify(draft, null, 2);
+    }
+
+    /**
      * Delete a draft by ID. Does not throw if the draft doesn't exist.
      * @param {string} id
      * @returns {Promise<void>}
@@ -181,6 +213,7 @@ function createDraftManager() {
         saveDraft,
         listDrafts,
         getDraft,
+        exportDraft,
         deleteDraft,
         close,
     };

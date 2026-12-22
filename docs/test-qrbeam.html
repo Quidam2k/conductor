@@ -75,26 +75,21 @@
         }
 
         // Drive a decoder from an encoder with a given per-frame drop probability.
-        // Returns { complete, framesSent, framesDelivered, loops, finalStatus }
-        function runTransfer(encoder, decoder, dropProb, lossSeed, maxLoops) {
+        // Returns { complete, framesSent, framesDelivered, finalStatus }
+        function runTransfer(encoder, decoder, dropProb, lossSeed, maxFrames) {
             const rng = testRng(lossSeed);
-            let framesSent = 0, framesDelivered = 0, loops = 0, finalStatus = null;
-            while (loops < maxLoops) {
-                for (let s = 0; s < encoder.cycleLength; s++) {
-                    framesSent++;
-                    if (rng() < dropProb) continue;  // frame lost in the air
-                    framesDelivered++;
-                    finalStatus = decoder.addFrame(encoder.frameAt(s));
-                    if (finalStatus.status === 'complete') {
-                        return { complete: true, framesSent, framesDelivered, loops, finalStatus };
-                    }
-                    if (finalStatus.status === 'error') {
-                        return { complete: false, framesSent, framesDelivered, loops, finalStatus };
-                    }
-                }
-                loops++;
+            let framesSent = 0, framesDelivered = 0, finalStatus = null;
+            for (let s = 0; s < maxFrames; s++) {
+                framesSent++;
+                if (rng() < dropProb) continue;  // frame lost in the air
+                framesDelivered++;
+                finalStatus = decoder.addFrame(encoder.frameAt(s));
+                if (finalStatus.status === 'complete' || finalStatus.status === 'error') break;
             }
-            return { complete: false, framesSent, framesDelivered, loops, finalStatus };
+            return {
+                complete: !!finalStatus && finalStatus.status === 'complete',
+                framesSent, framesDelivered, finalStatus,
+            };
         }
 
         try {
@@ -152,7 +147,6 @@
 
             assert('Encoder k = ceil(compressed/blockSize)',
                 enc3.k === Math.ceil(enc3.compressedLength / 400));
-            assert('Cycle = k + repair frames', enc3.cycleLength > enc3.k);
 
             // ═════════════════════════════════════════════════════════════
             // 4. Lossless in-order round-trip (systematic fast path)
@@ -165,7 +159,7 @@
 
             let status4 = null;
             let framesUsed4 = 0;
-            for (let s = 0; s < enc4.cycleLength; s++) {
+            for (let s = 0; s < enc4.k; s++) {
                 framesUsed4++;
                 status4 = dec4.addFrame(enc4.frameAt(s));
                 if (status4.status === 'complete') break;
@@ -188,25 +182,26 @@
             const payload5 = makePayload(30000, 99);
             const enc5 = createBeamEncoder(payload5, { blockSize: 600 });
             const dec5 = createBeamDecoder();
-            const run5 = runTransfer(enc5, dec5, 0.30, 1234, 10);
+            const run5 = runTransfer(enc5, dec5, 0.30, 1234, enc5.k * 10);
 
             assert('Completes under 30% loss', run5.complete,
-                `loops=${run5.loops} status=${JSON.stringify(run5.finalStatus)}`);
-            assert('Completes within 4 loops', run5.loops < 4, `loops=${run5.loops}`);
+                `sent=${run5.framesSent} status=${JSON.stringify(run5.finalStatus)}`);
+            assert('Completes within 4k frames', run5.framesSent < 4 * enc5.k,
+                `sent=${run5.framesSent} k=${enc5.k}`);
             const out5 = dec5.getPayload();
             assert('Payload matches under loss', out5 && bytesEqual(out5.bytes, payload5));
 
             // Repeat with different loss patterns to catch pattern-specific bugs
-            let allOk = true, worstLoops = 0;
+            let allOk = true, worstSent = 0;
             for (const seed of [5, 6, 7]) {
                 const d = createBeamDecoder();
-                const r = runTransfer(enc5, d, 0.30, seed, 10);
+                const r = runTransfer(enc5, d, 0.30, seed, enc5.k * 10);
                 const o = d.getPayload();
                 if (!r.complete || !o || !bytesEqual(o.bytes, payload5)) allOk = false;
-                worstLoops = Math.max(worstLoops, r.loops);
+                worstSent = Math.max(worstSent, r.framesSent);
             }
             assert('3 more loss patterns all complete correctly', allOk,
-                `worstLoops=${worstLoops}`);
+                `worstSent=${worstSent}`);
 
             // ═════════════════════════════════════════════════════════════
             // 6. Out-of-order delivery
@@ -217,9 +212,9 @@
             const enc6 = createBeamEncoder(payload6, { blockSize: 500 });
             const dec6 = createBeamDecoder();
 
-            // Shuffle one full cycle of frames deterministically
+            // Shuffle the first pass plus as many repair frames, deterministically
             const order = [];
-            for (let s = 0; s < enc6.cycleLength; s++) order.push(s);
+            for (let s = 0; s < enc6.k * 2; s++) order.push(s);
             const shuffleRng = testRng(777);
             for (let i = order.length - 1; i > 0; i--) {
                 const j = Math.floor(shuffleRng() * (i + 1));
@@ -340,11 +335,11 @@
             const t0 = performance.now();
             const enc12 = createBeamEncoder(payload12, { blockSize: 900 });
             const dec12 = createBeamDecoder();
-            const run12 = runTransfer(enc12, dec12, 0.30, 2718, 10);
+            const run12 = runTransfer(enc12, dec12, 0.30, 2718, enc12.k * 10);
             const elapsed = Math.round(performance.now() - t0);
 
             assert('300 KB completes under 30% loss', run12.complete,
-                `k=${enc12.k} loops=${run12.loops}`);
+                `k=${enc12.k} sent=${run12.framesSent}`);
             const out12 = dec12.getPayload();
             assert('300 KB payload matches', out12 && bytesEqual(out12.bytes, payload12));
             assert('Codec fast enough (< 30s in CI)', elapsed < 30000, `Took ${elapsed}ms`);
@@ -360,17 +355,58 @@
 
             const enc13 = createBeamEncoder(makePayload(3000, 1), { blockSize: 500 });
             const seq = [];
-            for (let i = 0; i < enc13.cycleLength + 2; i++) seq.push(enc13.nextFrame());
-            assert('nextFrame loops the cycle', seq[0] === seq[enc13.cycleLength]);
+            assert('cyclePosition starts at 0', enc13.cyclePosition() === 0);
+            for (let i = 0; i < enc13.k * 10; i++) seq.push(enc13.nextFrame());
+            assert('nextFrame never repeats a frame', new Set(seq).size === seq.length);
+            assert('cyclePosition stays at 1 after the first pass', enc13.cyclePosition() === 1);
             assert('frameAt is deterministic', enc13.frameAt(3) === enc13.frameAt(3));
             enc13.reset();
-            assert('reset() restarts the cycle', enc13.nextFrame() === seq[0]);
-            assert('cyclePosition in [0,1)', enc13.cyclePosition() >= 0 && enc13.cyclePosition() < 1);
+            assert('reset() starts over', enc13.nextFrame() === seq[0]);
 
             let threw = false;
             try { createBeamEncoder(makePayload(100, 1), { payloadType: 'bogus' }); }
             catch (e) { threw = true; }
             assert('Unknown payloadType throws', threw);
+
+            // ═════════════════════════════════════════════════════════════
+            // 14. 1 MB under 30% loss: repair frames must not run out
+            // ═════════════════════════════════════════════════════════════
+            log('<h2>14. 1 MB Under 30% Loss</h2>');
+
+            const payload14 = makePayload(1048576, 14);
+            const enc14 = createBeamEncoder(payload14);
+            for (const [label, start] of [['from the first frame', 0], ['joining late', enc14.k * 3]]) {
+                const rng14 = testRng(4242);
+                const dec14 = createBeamDecoder();
+                let sent14 = 0;
+                while (!dec14.isComplete() && sent14 < enc14.k * 10) {
+                    const seed14 = start + sent14++;
+                    if (rng14() >= 0.30) dec14.addFrame(enc14.frameAt(seed14));
+                }
+                // Measured 1.9k both ways, plus 10%; a repeating sequence needed about 3k
+                assert(`1 MB completes within 2.1k frames ${label}`,
+                    dec14.isComplete() && sent14 <= enc14.k * 2.1, `sent=${sent14} k=${enc14.k}`);
+            }
+
+            // ═════════════════════════════════════════════════════════════
+            // 15. A frame of the wrong length mid-transfer
+            // ═════════════════════════════════════════════════════════════
+            log('<h2>15. Wrong-Length Frames</h2>');
+
+            const enc15 = createBeamEncoder(makePayload(5000, 15), { blockSize: 500 });
+            const dec15 = createBeamDecoder();
+            dec15.addFrame(enc15.frameAt(0));
+            const raw15 = beamBase64ToBytes(enc15.frameAt(1).slice(4));
+            const longer = new Uint8Array(raw15.length + 40);
+            longer.set(raw15);
+            for (const [label, bytes] of [['longer', longer], ['shorter', raw15.subarray(0, 100)]]) {
+                const r15 = dec15.addFrame('CB1:' + beamBytesToBase64(bytes));
+                assert(`A ${label} frame is rejected as bad-length`,
+                    r15.status === 'rejected' && r15.reason === 'bad-length', JSON.stringify(r15));
+            }
+            let last15 = null;
+            for (let s = 1; s < enc15.k; s++) last15 = dec15.addFrame(enc15.frameAt(s));
+            assert('The transfer still completes from good frames', last15.status === 'complete');
 
         } catch (e) {
             failed++;
