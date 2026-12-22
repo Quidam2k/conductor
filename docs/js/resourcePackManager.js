@@ -1236,6 +1236,7 @@ function createResourcePackManager() {
             tx.objectStore(RPM_STORE_AUDIO).put(wavBytes, packId + ':' + finalId);
         };
         await committed;
+        generation++; // a load under way must not bring the old sound back
 
         // Update cache
         _lastSyntheticManifest = JSON.parse(JSON.stringify(manifest));  // Deep copy
@@ -1283,6 +1284,7 @@ function createResourcePackManager() {
             tx.objectStore(RPM_STORE_AUDIO).delete(packId + ':' + cueId);
         };
         await committed;
+        generation++; // a load under way must not bring the old sound back
         if (!manifest) return;
 
         // Update cache
@@ -1346,6 +1348,9 @@ function createResourcePackManager() {
 
         const files = [];
         const audioFiles = [];
+        // go.wav and go.mp3 must not both become go.mp3
+        const taken = new Set(Object.values(exportManifest.cues || {}));
+        const renamed = new Map(); // WAV path → its MP3 path
 
         // Slim audio files first — the manifest copy must be serialized after
         // its paths are final.
@@ -1357,7 +1362,15 @@ function createResourcePackManager() {
             const { data, isMp3 } = await slimAudioForExport(audioArrayBuffer);
             let path = exportManifest.cues[cueId];
             if (isMp3) {
-                path = path.replace(/\.[^./]+$/, '') + '.mp3';
+                let mp3 = renamed.get(path);
+                if (!mp3) {
+                    const base = path.replace(/\.[^./]+$/, '');
+                    mp3 = base + '.mp3';
+                    for (let n = 2; mp3 !== path && taken.has(mp3); n++) mp3 = `${base}-${n}.mp3`;
+                    taken.add(mp3);
+                    renamed.set(path, mp3);
+                }
+                path = mp3;
                 exportManifest.cues[cueId] = path;
             }
             // MP3 is already compressed; deflating passthrough WAVs still helps

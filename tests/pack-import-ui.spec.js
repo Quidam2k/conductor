@@ -74,6 +74,87 @@ test('a copy of my own voice pack warns that my recordings go', async ({ page })
     expect(await cues()).toEqual(['wave', 'bow']);
 });
 
+test('Enter in the replace question keeps the recordings', async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem('conductor-voice-pack-id', 'probe'));
+    await openPacks(page);
+    await page.setInputFiles('#pack-file-input', zipFile());
+    await expect(status(page)).toContainText('Imported');
+    const before = await stored(page);
+    await page.setInputFiles('#pack-file-input', zipFile({ version: '2.0.0' }));
+    await expect(confirmBox(page)).toBeVisible();
+    await expect(page.locator('#app-confirm-no')).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(status(page)).toHaveText('Kept the installed copy.');
+    expect(await stored(page)).toEqual(before);
+});
+
+test('an update that lacks its audio is refused without asking, and says which sounds', async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem('conductor-voice-pack-id', 'probe'));
+    await openPacks(page);
+    await page.setInputFiles('#pack-file-input', zipFile());
+    await expect(status(page)).toContainText('Imported');
+    const before = await stored(page);
+    await page.evaluate(() => { window.asked = 0; const ask = askConfirm; askConfirm = (...a) => { window.asked++; return ask(...a); }; });
+    await page.setInputFiles('#pack-file-input', zipFile({ version: '2.0.0', cues: { a: 'a.wav', b: 'gone.wav' } }));
+    await expect(status(page)).toHaveClass(/error/);
+    await expect(status(page)).toHaveText('Kept the installed copy. This "Probe" has no audio for 1 of its 2 sounds: b.');
+    expect(await page.evaluate(() => window.asked)).toBe(0);
+    expect(await stored(page)).toEqual(before);
+    await expect(page.locator('.pack-card')).toHaveCount(1);
+});
+
+test('a recording too long for memory is called that, never missing', async ({ page }) => {
+    // Every sound decodes to 440 MB, over the limit for all of them together
+    await page.addInitScript(() => {
+        AudioContext.prototype.decodeAudioData = async () => ({ length: 110 * 1024 * 1024, numberOfChannels: 1, duration: 1 });
+    });
+    await openPacks(page);
+    await page.setInputFiles('#pack-file-input', zipFile());
+    await expect(status(page)).toHaveClass(/warning/);
+    await expect(status(page)).toContainText('more audio than a phone can keep in memory at once: 0 of 1 cues fit');
+    const r = await page.evaluate(async () => {
+        const at = (s) => new Date(Date.now() + 600000 + s * 1000).toISOString();
+        const evt = state.event = embeddedEventToEvent({
+            title: 'Long', startTime: at(0), timezone: 'UTC',
+            timeline: [createTimelineAction({ time: at(0), action: 'Music', pack: 'probe', cue: 'a' })],
+        });
+        const coverage = await collectCueCoverage(evt);
+        const row = (await runPreflight(evt)).find(x => /recording/.test(x.label));
+        transitionTo('preview');
+        return { coverage, row };
+    });
+    expect(r.coverage).toEqual({ total: 1, ready: 0, missing: 1, tooLong: 1 });
+    expect(r.row.label).toBe('1 of 1 recordings too long');
+    expect(r.row.detail).toContain('1 recording is too long to keep in this phone’s memory');
+    expect(r.row.detail).not.toContain('install the voice pack');
+
+    await page.click('#btn-start-practice');
+    await expect(page.locator('#practice-banner')).toContainText('1 recording is too long to keep in this phone’s memory');
+    await expect(page.locator('#practice-banner')).not.toContainText('on this phone yet');
+    await expect(page.locator('#audio-debug-practice')).toContainText('1 recording too long');
+});
+
+test('one recording missing and one too long are each named', async ({ page }) => {
+    await page.goto('/');
+    const text = await page.evaluate(() => missingCueBannerText([
+        { packId: 'p', cueId: 'a' }, { packId: 'p', cueId: 'a' },
+        { packId: 'p', cueId: 'b', tooLong: true }, { packId: 'p', cueId: 'c', tooLong: true }]));
+    expect(text).toBe('1 recording isn’t on this phone yet, and 2 recordings are too long to keep in this phone’s memory, ' +
+        'so the built-in robot voice will read those steps instead.');
+});
+
+test('an event with odd step values does not turn a stored pack into an error', async ({ page }) => {
+    await openPacks(page);
+    const step = (extra) => ({ pack: 'probe', cue: 'zz', time: '2026-01-01T00:00:00Z', ...extra });
+    const zip = packOf(manifestOf({ cues: { a: 'a.wav' }, events: [{ file: 'e.json', name: 'E' }] }), { name: 'a.wav', data: WAV },
+        { name: 'e.json', data: text({ title: 'E', startTime: '2026-01-01T00:00:00Z', timeline: [
+            step({ action: { toString: 1 } }), step({ action: 'A'.repeat(100000) }), step({ time: { toString: 1, valueOf: 1 } })] }) });
+    await page.setInputFiles('#pack-file-input', { name: 'p.zip', mimeType: 'application/zip', buffer: Buffer.from(zip, 'base64') });
+    await expect(status(page)).toHaveClass(/warning/);
+    await expect(status(page)).toContainText('3 actions');
+    expect((await status(page).textContent()).length).toBeLessThan(500);
+});
+
 test('missing audio and unreadable events are named, never "all covered"', async ({ page }) => {
     await openPacks(page);
     const zip = packOf(manifestOf({ cues: { a: 'a.wav', gone: 'gone.wav' }, events: [{ file: 'e.json', name: 'E' }, { file: 'x', name: 'Broken' }] }),
@@ -147,6 +228,18 @@ test('packs cannot change during a live event', async ({ page }) => {
         await importPackFromFile(new File([new Uint8Array(bytes)], 'p.zip'));
         state.mode = 'packs';
     }, [...file.buffer]);
+    await expect(status(page)).toHaveText('Finish the live event before changing packs.');
+    expect(await stored(page)).toBeUndefined();
+});
+
+test('an event that starts while a pack unpacks stops the import', async ({ page }) => {
+    await openPacks(page);
+    await page.evaluate(async (bytes) => {
+        const real = packManager.importPackWithValidation;
+        packManager.importPackWithValidation = (...args) => { state.mode = 'live'; return real(...args); };
+        await importPackFromFile(new File([new Uint8Array(bytes)], 'p.zip'));
+        state.mode = 'packs';
+    }, [...zipFile().buffer]);
     await expect(status(page)).toHaveText('Finish the live event before changing packs.');
     expect(await stored(page)).toBeUndefined();
 });
