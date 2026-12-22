@@ -220,3 +220,151 @@ function bodyToSign(text, signer, stamp) {
 function joinSigned(body, sig) {
     return body.slice(0, -1) + ',"sig":"' + sig + '"}';
 }
+
+// ─── A code that holds several scripts ──────────────────────────────────────
+//
+// {title, description, startTime, timezone, timeline: [one step],
+//  scripts: ["<exact text>", ...]}
+// Everything before `scripts` is a notice that older apps play as a one-step
+// event. It is not signed, so it is rebuilt from the scripts and has to match
+// to the letter; otherwise a stranger could put words in front of old apps
+// under a signed event's name.
+
+const MAX_SCRIPTS_PER_CODE = 30;
+const MAX_SEVERAL_CHARS = 1000000;
+
+/**
+ * Notice wordings, newest first. Codes are made with the first and accepted
+ * with any, so to change the words ADD one on top. Never edit or remove one:
+ * every code already sent with it would read as changed.
+ */
+const OLD_APP_NOTICES = [{
+    before: 'This code holds ',
+    after: '. This copy of Conductor is too old to open them. To update it, open Conductor while online, '
+        + 'close it, and open it again. If you were sent Conductor as a file, ask for a new one. '
+        + 'Or ask for the link to your own script.',
+    step: 'This copy of Conductor is too old for this code',
+}];
+
+function countOfScripts(n) {
+    return n === 1 ? '1 script' : n + ' scripts';
+}
+
+/** The whole code as text: notice plus scripts. Same scripts, same text. */
+function joinScripts(texts, notice) {
+    const all = texts.map(t => JSON.parse(t));
+    // Only claims at this point, but the notice is not evidence of anything.
+    const evs = all.map(data => readEv(data.ev));
+    const sameName = evs.every(ev => ev && ev.key === evs[0].key && ev.name === evs[0].name);
+    const count = countOfScripts(texts.length);
+    const { startTime, timezone } = all[0];
+    return JSON.stringify({
+        title: (sameName ? evs[0].name : 'Conductor event') + ' (' + count + ')',
+        description: notice.before + count + notice.after,
+        startTime,
+        timezone,
+        timeline: [{ time: startTime, action: notice.step }],
+        scripts: texts,
+    });
+}
+
+/** What rules out a list of scripts before any is opened, or null. */
+function problemWithScriptList(texts) {
+    if (!Array.isArray(texts) || texts.length === 0) return 'This code holds no scripts.';
+    if (texts.length > MAX_SCRIPTS_PER_CODE) return 'This code holds too many scripts. The most is ' + MAX_SCRIPTS_PER_CODE + '.';
+    if (!texts.every(t => typeof t === 'string')) return 'This code holds something that is not a script.';
+    return null;
+}
+
+/** True for each script that shares its key and script id with another one. */
+function markRepeatedIds(scripts) {
+    const idOf = (s) => s.key + ' ' + s.scriptId;
+    return scripts.map((s, i) => s.state === 'signed' &&
+        scripts.some((o, j) => j !== i && o.state === 'signed' && idOf(o) === idOf(s)));
+}
+
+/**
+ * Put several scripts in one code, signed or not. Each goes in as the exact
+ * text given and stays signed on its own. Send the result with encodeText or
+ * encodeTextEncrypted.
+ * @param {string[]} texts
+ * @returns {Promise<string>}
+ * @throws {Error} with a plain sentence when they cannot go in one code
+ */
+async function buildSeveralText(texts) {
+    const problem = problemWithScriptList(texts);
+    if (problem) throw new Error(problem);
+    const scripts = await Promise.all(texts.map(openScript));
+    const bad = scripts.findIndex(s => s.state === 'changed' || !s.event);
+    if (bad >= 0) throw new Error('Script ' + (bad + 1) + ' cannot be shared: it is damaged or was changed after it was signed.');
+    if (markRepeatedIds(scripts).includes(true)) throw new Error('The same script is in the list twice.');
+    const text = joinScripts(texts, OLD_APP_NOTICES[0]);
+    if (text.length > MAX_SEVERAL_CHARS) throw new Error('These scripts are too big for one code.');
+    return text;
+}
+
+/**
+ * Open a code that holds several scripts. Never throws.
+ *
+ * state: 'signed'      every script checks out, under one key and one name
+ *        'unsigned'    no script carries a signature
+ *        'mixed'       anything else; each script's own state says more
+ *        'changed'     the code around the scripts is not one this app makes
+ *        'uncheckable' this page has no WebCrypto
+ * `scripts` holds an openScript result for each, plus `repeated` (another one
+ * has the same id). It is empty when the list itself was refused. `key` and
+ * `name` are for the whole code and only set when state is 'signed'.
+ * @param {string} text
+ */
+async function openSeveral(text) {
+    const result = { kind: 'several', state: 'changed', text, problem: null, key: null, name: null, scripts: [] };
+    try {
+        const data = JSON.parse(text);
+        result.problem = text.length > MAX_SEVERAL_CHARS ? 'This code is too big.'
+            : hasOwnField(data, 'sig') || hasOwnField(data, 'ev') ? 'A code with several scripts cannot carry its own signature.'
+            : problemWithScriptList(data.scripts);
+        if (result.problem) return result;
+
+        const opened = await Promise.all(data.scripts.map(openScript));
+        const repeated = markRepeatedIds(opened);
+        result.scripts = opened.map((s, i) => ({ ...s, repeated: repeated[i] }));
+        if (!isOwnNotice(text, data.scripts)) {
+            result.problem = 'The words around the scripts were changed.';
+            return result;
+        }
+        const [first] = opened;
+        const all = (test) => opened.every(test);
+        if (all(s => s.state === 'signed' && s.event && s.key === first.key && s.name === first.name) && !repeated.includes(true)) {
+            Object.assign(result, { state: 'signed', key: first.key, name: first.name });
+        } else if (all(s => s.state === 'unsigned')) {
+            result.state = 'unsigned';
+        } else {
+            result.state = opened.some(s => s.state === 'uncheckable') ? 'uncheckable' : 'mixed';
+        }
+    } catch (e) {
+        result.problem = result.problem || e.message;
+    }
+    return result;
+}
+
+function isOwnNotice(text, scripts) {
+    try {
+        return OLD_APP_NOTICES.some(notice => joinScripts(scripts, notice) === text);
+    } catch (e) {
+        return false; // a script that is not even JSON
+    }
+}
+
+/**
+ * Open the original text of any decoded code: one script or several.
+ * @param {string} text - originalText() of a decoded event
+ * @returns {Promise<Object>} see openScript (kind 'script') and openSeveral (kind 'several')
+ */
+async function openCode(text) {
+    let several = false;
+    try {
+        const data = JSON.parse(text);
+        several = typeof text === 'string' && isRecord(data) && hasOwnField(data, 'scripts');
+    } catch (e) { /* openScript reports it */ }
+    return several ? openSeveral(text) : openScript(text);
+}
