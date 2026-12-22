@@ -114,6 +114,8 @@ const TABLE = [
     ['java\u0000script:alert(1)', 'script', ['Invisible characters']],
     ['data:text/html;base64,PHNjcmlwdD4=', 'data', ['Content type: text/html']],
     ['data:,hi', 'data', ['text/plain']],
+    ['constructor:abc', 'app', ['“constructor:”']],
+    ['x\u200Dy', 'text', ['Invisible characters']],
     ['spotify:track:4uLU6hMCjMI75M1A2tKUQC', 'app', ['“spotify:”']],
     ['intent://scan/#Intent;scheme=zxing;end', 'app', ['“intent:”']],
     ['file:///sdcard/x.html', 'app', ['“file:”']],
@@ -158,6 +160,7 @@ test('each input is named for what it is', () => {
 test('the original text comes back, and the shown copy spells out what cannot be seen', () => {
     for (const [input] of TABLE) expect(explain(input).full).toBe(input);
     expect(explain('a\u202Eb').display).toBe('a[U+202E]b');
+    expect(explain('a\uE000b').display).toBe('a\uE000b');
 });
 
 test('no judgement is passed', () => {

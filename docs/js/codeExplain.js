@@ -19,9 +19,8 @@ const explainCode = (function () {
     const MAX_NAME = 80;
 
     // Characters that reorder text or cannot be seen. Tab and line breaks are kept.
-    const HIDDEN = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u00AD\u034F\u061C\u115F\u1160\u17B4\u17B5\u180E\u200B-\u200F\u2028-\u202E\u2060-\u2064\u2066-\u206F\u3164\uFEFF\uFFA0\uFFF9-\uFFFB\u{E0000}-\u{E007F}]/gu;
-    // The joiner inside an emoji such as a family is ordinary.
-    const EMOJI_JOINER = /(?<=[\p{Extended_Pictographic}\p{Emoji_Modifier}\uFE0F])\u200D(?=\p{Extended_Pictographic})/gu;
+    // The joiner inside an emoji such as a family is ordinary; alone it is hidden.
+    const HIDDEN = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u00AD\u034F\u061C\u115F\u1160\u17B4\u17B5\u180E\u200B\u200C\u200E\u200F\u2028-\u202E\u2060-\u2064\u2066-\u206F\u3164\uFEFF\uFFA0\uFFF9-\uFFFB\u{E0000}-\u{E007F}]|(?<![\p{Extended_Pictographic}\p{Emoji_Modifier}\uFE0F])\u200D|\u200D(?!\p{Extended_Pictographic})/gu;
 
     const HOME_HOSTS = { 'quidam2k.github.io': '/conductor/', 'flashconductor.github.io': '/' };
 
@@ -446,7 +445,7 @@ const explainCode = (function () {
             return oneTimePassword(s);
         }
 
-        if (scheme in PAY_SCHEMES) {
+        if (Object.prototype.hasOwnProperty.call(PAY_SCHEMES, scheme)) {
             const [to, q] = splitQuery(rest.replace(/^\/\//, ''));
             const facts = [];
             fact(facts, 'Pay to', q.pa || to);
@@ -482,19 +481,18 @@ const explainCode = (function () {
         let hidden = false;
         let display = full;
         try {
-            const kept = given.replace(EMOJI_JOINER, '\uE000');
-            const clean = kept.replace(HIDDEN, '');
+            const clean = given.replace(HIDDEN, '');
             // A byte-order mark at the very start is ordinary in a saved file.
-            hidden = clean.length !== kept.replace(/^\uFEFF/, '').length;
-            display = full.replace(EMOJI_JOINER, '\uE000').replace(HIDDEN, spell).replace(/\uE000/g, '\u200D');
-            out = classify(clean.replace(/\uE000/g, '\u200D').trim());
+            hidden = clean.length !== given.replace(/^\uFEFF/, '').length;
+            display = full.replace(HIDDEN, spell);
+            out = classify(clean.trim());
         } catch (e) {
             out = result('text', 'Text this page could not work out.');
         }
         if (hidden) {
             out.facts.unshift({
                 label: 'Invisible characters',
-                value: 'The code holds characters that cannot be seen or that change the direction of text. They are left out above.'
+                value: 'The code holds characters that cannot be seen or that change the direction of text. They are left out of the details.'
             });
         }
         if (given.length > MAX_FULL) {
