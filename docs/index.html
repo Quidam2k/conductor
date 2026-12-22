@@ -438,6 +438,19 @@
             display: block;
         }
 
+        /* The timeline in words. Fixed height, so a long name never resizes the canvas. */
+        .now-next {
+            flex-shrink: 0;
+            height: 3.9em;
+            overflow-y: auto;
+            padding: 0 16px;
+            font-size: 18px;
+            line-height: 1.3;
+            text-align: center;
+            color: var(--text);
+            overflow-wrap: anywhere;
+        }
+
         .controls {
             flex-shrink: 0;
             padding: 12px 16px 20px;
@@ -1127,7 +1140,7 @@
         <div class="app-logo">
             <h2>CONDUCTOR</h2>
             <p>Coordinate groups in real time with shared timed cues.<br>No accounts, no servers, no app required.</p>
-            <p style="font-size:14px; color:var(--text-dim); margin-top:4px;">build <span id="app-version">v82</span> &middot; <a href="test/" style="color:var(--text-secondary);">Sound not working? Check your phone &rarr;</a></p>
+            <p style="font-size:14px; color:var(--text-dim); margin-top:4px;">build <span id="app-version">v82</span> &middot; <a href="test/" style="color:var(--text-secondary); display:inline-block; min-height:44px; padding:12px 0;">Sound not working? Check your phone &rarr;</a></p>
             <div id="fs-control" class="fs-control" role="group" aria-label="Text size">
                 <span class="fs-control-label">Text size</span>
                 <button type="button" class="fs-btn" data-fs-step="m"   aria-label="Normal text size"  aria-pressed="true"  style="font-size:14px;">A</button>
@@ -1320,8 +1333,9 @@
     <div id="practice-banner" class="info-banner warning" style="display:none"><span></span><button class="dismiss" aria-label="Dismiss">&times;</button></div>
     <div id="practice-preflight-line" class="practice-preflight-line"></div>
     <div class="canvas-wrap" role="main">
-        <canvas id="canvas-practice"></canvas>
+        <canvas id="canvas-practice" role="img" aria-label="Timeline"></canvas>
     </div>
+    <div id="practice-now-next" class="now-next" aria-live="polite"></div>
     <div class="controls">
         <div class="speed-row">
             <label for="speed-slider">Speed</label>
@@ -1363,8 +1377,9 @@
     <div id="live-pocket-banner" class="info-banner" style="display:none"><span></span><button class="dismiss" aria-label="Dismiss">&times;</button></div>
     <button id="live-resume-track" class="info-banner warning" style="display:none">Track paused. Tap to resume.</button>
     <div class="canvas-wrap" role="main">
-        <canvas id="canvas-live"></canvas>
+        <canvas id="canvas-live" role="img" aria-label="Timeline"></canvas>
     </div>
+    <div id="live-now-next" class="now-next" aria-live="polite"></div>
     <div class="controls">
         <div class="btn-row">
             <button id="btn-audio-toggle-live" class="icon-btn" title="Toggle audio" aria-label="Toggle audio" aria-pressed="false">&#x1f50a;</button>
@@ -1857,6 +1872,14 @@ const draftManager = createDraftManager();
 let timelinePractice = null;    // CircularTimeline for practice canvas
 let timelineLive = null;        // CircularTimeline for live canvas
 
+// The OS "reduce motion" setting, followed while the app is open.
+const reducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+function applyReducedMotion() {
+    for (const t of [timelinePractice, timelineLive]) t?.setReducedMotion(reducedMotionQuery.matches);
+}
+if (reducedMotionQuery.addEventListener) reducedMotionQuery.addEventListener('change', applyReducedMotion);
+else reducedMotionQuery.addListener(applyReducedMotion); // older iOS Safari
+
 // Wire resource pack resolver into audio service
 audio.setResourcePackResolver(packManager.getResolver());
 // Existence check (no playback) — lets baked mode know which pack clips are
@@ -2020,6 +2043,8 @@ function transitionTo(newMode) {
 
     // 1. Stop any running loops
     stopLoops();
+    showNowNext('practice', '');
+    showNowNext('live', '');
 
     // 2. Release wake lock + stop the baked track if leaving practice/live
     if (state.mode === 'practice' || state.mode === 'live') {
@@ -3328,6 +3353,7 @@ async function enterPractice() {
     // Create timeline renderer
     const canvas = $('canvas-practice');
     timelinePractice = createCircularTimeline(canvas);
+    applyReducedMotion();
     timelinePractice.setEvent(evt);
     timelinePractice.resize();
 
@@ -3409,6 +3435,40 @@ function updatePracticeRehearsalNote() {
     }
 }
 
+/**
+ * The timeline in words: what just fired and what comes next. Cues sharing a
+ * second are listed together. "Now" stays for NOW_HOLD_MS so it can be read.
+ */
+const NOW_HOLD_MS = 5000;
+function nowNextText(timeline, nowMs, holdMs) {
+    let nowSec = -Infinity, nextSec = Infinity;
+    let now = [], next = [];
+    for (const a of timeline) {
+        if (!a.action) continue;
+        const ms = a.timeMs ?? new Date(a.time).getTime();
+        const sec = Math.floor(ms / 1000);
+        if (ms > nowMs) {
+            if (sec < nextSec) { nextSec = sec; next = []; }
+            if (sec === nextSec) next.push(a.action);
+        } else if (nowMs - ms < holdMs) {
+            if (sec > nowSec) { nowSec = sec; now = []; }
+            if (sec === nowSec) now.push(a.action);
+        }
+    }
+    return [['Now', now], ['Next', next]]
+        .filter(([, names]) => names.length)
+        .map(([label, names]) => `${label}: ${names.join(', ')}.`)
+        .join(' ');
+}
+
+/** Write only on change, so a screen reader speaks when the action changes. */
+function showNowNext(screen, text) {
+    const el = $(`${screen}-now-next`);
+    if (el.textContent === text) return;
+    el.textContent = text;
+    $(`canvas-${screen}`).setAttribute('aria-label', text ? `Timeline. ${text}` : 'Timeline');
+}
+
 function startPracticeLoop() {
     const endMs = new Date((state.playEvent || state.event).endTime).getTime();
     function frame() {
@@ -3421,6 +3481,7 @@ function startPracticeLoop() {
         );
         timelinePractice.setNowMs(virtualNow);
         timelinePractice.render();
+        showNowNext('practice', nowNextText(state.playEvent.timeline, virtualNow, NOW_HOLD_MS * state.speedMultiplier));
 
         // Auto-complete on the virtual clock, mirroring live's checkCompletion
         if (endMs && virtualNow > endMs) {
@@ -3503,6 +3564,7 @@ async function enterLive() {
     // Create timeline renderer
     const canvas = $('canvas-live');
     timelineLive = createCircularTimeline(canvas);
+    applyReducedMotion();
     timelineLive.setEvent(evt);
     timelineLive.resize();
 
@@ -3559,6 +3621,7 @@ function startLiveLoop() {
         const now = Date.now();
         timelineLive.setNowMs(now);
         timelineLive.render();
+        showNowNext('live', nowNextText(state.playEvent.timeline, now, NOW_HOLD_MS));
 
         // Auto-complete: check if all actions are past
         checkCompletion(now);
