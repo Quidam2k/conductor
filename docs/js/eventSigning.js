@@ -18,7 +18,7 @@
 // ─── Limits ─────────────────────────────────────────────────────────────────
 
 const MAX_EVENT_NAME_CHARS = 80;
-const MAX_REVISION = 1e9;
+const MAX_REVISION = 1000000;
 const MAX_SIGNED_MINUTES = 1e8; // the year 2160
 
 const MINUTE_MS = 60 * 1000;
@@ -56,6 +56,11 @@ function fromCodeText(value, length) {
     return toCodeText(bytes) === value ? bytes : null;
 }
 
+/** An error the page can tell apart by its code. */
+function codedError(code, message) {
+    return Object.assign(new Error(message), { code });
+}
+
 /** False on pages without WebCrypto (plain http, very old browsers). */
 function canCheckSignatures() {
     return typeof crypto !== 'undefined' && !!crypto && !!crypto.subtle;
@@ -67,28 +72,45 @@ async function hashText(text) {
 
 // ─── Event names ────────────────────────────────────────────────────────────
 
-// Control characters, line breaks, direction marks and invisible spaces.
-const HIDDEN_CHARS = '[\\u0000-\\u001F\\u007F-\\u009F\\u061C\\u200B\\u200E\\u200F\\u2028-\\u202E\\u2060-\\u2069\\uFEFF]';
+// Finds everything that cannot be seen: control characters, direction marks,
+// blank letters, joiners. An emoji matches whole first (group 1), because the
+// joiners inside a family emoji are ordinary.
+const EMOJI_OR_HIDDEN = new RegExp(
+    '(\\p{Extended_Pictographic}(?:\\p{Emoji_Modifier}|[\\uFE0E\\uFE0F]|\\u200D(?=\\p{Extended_Pictographic}))*|[0-9#*]\\uFE0F?\\u20E3)' +
+    '|[\\p{Cc}\\p{Default_Ignorable_Code_Point}\\u2028\\u2029\\u2800\\uFFF9-\\uFFFB]', 'gu');
 
-/** An event name ready to sign: one trimmed line with nothing hidden in it. */
-function cleanEventName(value) {
-    const line = String(value ?? '').normalize('NFC')
-        .replace(new RegExp(HIDDEN_CHARS, 'g'), ' ')
-        .replace(/[\uD800-\uDFFF]/gu, '') // halves of broken characters
-        .replace(/\s+/g, ' ').trim();
-    return Array.from(line).slice(0, MAX_EVENT_NAME_CHARS).join('').trim() || 'Conductor event';
+function hasHiddenChars(value) {
+    return Array.from(value.matchAll(EMOJI_OR_HIDDEN)).some(m => !m[1]);
 }
 
-/** True for a name cleanEventName could have made. */
+/** A typed event name on one line, with plain single spaces and one spelling of
+ *  accents. It can still be unusable: ask eventNameProblem. */
+function cleanEventName(value) {
+    const line = String(value ?? '').normalize('NFC').replace(/\s+/g, ' ').trim();
+    return Array.from(line).slice(0, MAX_EVENT_NAME_CHARS).join('').replace(/[\u200D ]+$/, '');
+}
+
+/** Why a typed name cannot be used, as a sentence for the person, or null. */
+function eventNameProblem(value) {
+    const name = cleanEventName(value);
+    if (/[\uD800-\uDFFF]/u.test(name) || hasHiddenChars(name)) return 'The event name has characters that can\'t be seen. Please type it again.';
+    if (!/[\p{L}\p{N}\p{P}\p{S}]/u.test(name)) return 'Please give the event a name.';
+    return null;
+}
+
+/** True for a name exactly as this app signs it. */
 function isCleanEventName(value) {
-    return typeof value === 'string' && value !== '' && value === value.trim() &&
-        Array.from(value).length <= MAX_EVENT_NAME_CHARS &&
-        !new RegExp(HIDDEN_CHARS).test(value) && !/[\uD800-\uDFFF]/u.test(value);
+    return typeof value === 'string' && value === cleanEventName(value) && eventNameProblem(value) === null;
 }
 
 // ─── Seal and open one script ───────────────────────────────────────────────
 
 const SCRIPT_ID = /^[A-Za-z0-9]{4,24}$/;
+
+/** Only a string counts: test() alone would read undefined as "undefined". */
+function isScriptId(v) {
+    return typeof v === 'string' && SCRIPT_ID.test(v);
+}
 
 /** A new id for a script; it only has to be unique inside one event. */
 function newScriptId() {
@@ -103,7 +125,7 @@ function readEv(ev) {
     const keyBytes = fromCodeText(ev.k, 65);
     if (!keyBytes || keyBytes[0] !== 4) return null;
     if (!isCleanEventName(ev.n)) return null;
-    if (typeof ev.s !== 'string' || !SCRIPT_ID.test(ev.s)) return null;
+    if (!isScriptId(ev.s)) return null;
     if (!isWholeNumber(ev.r, MAX_REVISION) || !isWholeNumber(ev.t, MAX_SIGNED_MINUTES)) return null;
     return { keyBytes, key: ev.k, name: ev.n, scriptId: ev.s, revision: ev.r, signedMinutes: ev.t };
 }
@@ -126,7 +148,19 @@ function splitSigned(text) {
     const data = JSON.parse(body);
     if (hasOwnField(data, 'sig') || JSON.stringify(data) !== body) return null;
     const ev = readEv(data.ev);
-    return ev && { body, sigBytes, ev };
+    return ev && { body, sigBytes, ev, data };
+}
+
+/** Fingerprint of a signed script's words. Leaves out the signature and the
+ *  signed time: signing the same words again does not make another version. */
+function hashWords(data) {
+    const { t, ...ev } = data.ev;
+    return hashText(JSON.stringify({ ...data, ev }));
+}
+
+/** Fingerprint of an event's name, so the name itself need not be kept. */
+function hashName(key, name) {
+    return hashText(key + '\n' + name);
 }
 
 /** @returns {Promise<'signed'|'changed'|'uncheckable'>} */
@@ -148,20 +182,24 @@ async function checkSignature({ body, sigBytes, ev }) {
  *        'unsigned'    no signature at all, like every link before signing
  *        'changed'     claims a signature that does not hold, in any way
  *        'uncheckable' has one, but this page has no WebCrypto
- * The signature's own facts (key, name, scriptId, revision, signedAt, hash) are
- * null unless state is 'signed', so an unproved claim cannot be shown by
- * mistake. `event` is null when the script cannot be played; `problem` says why.
+ *        'not-script'  claims no signature, and is no script this app can play
+ * The signature's own facts (key, name, nameHash, scriptId, revision, signedAt,
+ * hash) are null unless state is 'signed', so an unproved claim cannot be shown
+ * by mistake. `event` is null when the script cannot be played, which a signed
+ * one can be too; `problem` says why.
  *
  * @param {string} text - exact JSON text (originalText of a decoded event)
  */
 async function openScript(text) {
     const result = {
-        kind: 'script', state: 'changed', text, event: null, problem: null, endsAt: null,
-        key: null, name: null, scriptId: null, revision: null, signedAt: null, hash: null,
+        kind: 'script', state: 'not-script', text, event: null, problem: null, endsAt: null,
+        key: null, name: null, nameHash: null, scriptId: null, revision: null, signedAt: null, hash: null,
     };
     try {
         const data = typeof text === 'string' ? JSON.parse(text) : null;
         if (!isRecord(data)) throw new Error('This is not a script.');
+        const claimsSignature = hasOwnField(data, 'sig') || hasOwnField(data, 'ev');
+        if (claimsSignature) result.state = 'changed'; // until shown otherwise
         if (hasOwnField(data, 'scripts')) throw new Error('Several scripts where one was expected.');
         try {
             const event = decodeText(text);
@@ -170,8 +208,8 @@ async function openScript(text) {
         } catch (e) {
             result.problem = e.message;
         }
-        if (!hasOwnField(data, 'sig') && !hasOwnField(data, 'ev')) {
-            result.state = 'unsigned';
+        if (!claimsSignature) {
+            if (result.event) result.state = 'unsigned';
             return result;
         }
         const signed = splitSigned(text);
@@ -179,10 +217,8 @@ async function openScript(text) {
         const state = canCheckSignatures() ? await checkSignature(signed) : 'uncheckable';
         if (state === 'signed') {
             const { key, name, scriptId, revision, signedMinutes } = signed.ev;
-            // The hash leaves the signature out: signing the same words twice
-            // gives two signatures, and that is not two versions.
-            const hash = await hashText(signed.body);
-            Object.assign(result, { key, name, scriptId, revision, signedAt: signedMinutes * MINUTE_MS, hash });
+            const [hash, nameHash] = await Promise.all([hashWords(signed.data), hashName(key, name)]);
+            Object.assign(result, { key, name, nameHash, scriptId, revision, signedAt: signedMinutes * MINUTE_MS, hash });
         }
         result.state = state;
     } catch (e) {
@@ -226,17 +262,18 @@ function joinSigned(body, sig) {
 // {title, description, startTime, timezone, timeline: [one step],
 //  scripts: ["<exact text>", ...]}
 // Everything before `scripts` is a notice that older apps play as a one-step
-// event. It is not signed, so it is rebuilt from the scripts and has to match
-// to the letter; otherwise a stranger could put words in front of old apps
-// under a signed event's name.
+// event. It is not signed and says nothing about the scripts, so this app never
+// shows it and it never changes the verdict. Always share a whole event by
+// building it again from its scripts: that puts this build's own notice on it,
+// and words a stranger wrote for old apps go no further.
 
 const MAX_SCRIPTS_PER_CODE = 30;
 const MAX_SEVERAL_CHARS = 1000000;
 
 /**
- * Notice wordings, newest first. Codes are made with the first and accepted
- * with any, so to change the words ADD one on top. Never edit or remove one:
- * every code already sent with it would read as changed.
+ * Notice wordings, newest first. Codes are made with the first. To change the
+ * words ADD one on top: a code with a wording not in this list opens the same,
+ * but carries a remark that this version does not know it.
  */
 const OLD_APP_NOTICES = [{
     before: 'This code holds ',
@@ -296,7 +333,7 @@ async function buildSeveralText(texts) {
     if (problem) throw new Error(problem);
     const scripts = await Promise.all(texts.map(openScript));
     const bad = scripts.findIndex(s => s.state === 'changed' || !s.event);
-    if (bad >= 0) throw new Error('Script ' + (bad + 1) + ' cannot be shared: it is damaged or was changed after it was signed.');
+    if (bad >= 0) throw new Error('Script ' + (bad + 1) + ' cannot be shared: it is damaged, or its signature does not check out.');
     if (markRepeatedIds(scripts).includes(true)) throw new Error('The same script is in the list twice.');
     const text = joinScripts(texts, OLD_APP_NOTICES[0]);
     if (text.length > MAX_SEVERAL_CHARS) throw new Error('These scripts are too big for one code.');
@@ -309,29 +346,32 @@ async function buildSeveralText(texts) {
  * state: 'signed'      every script checks out, under one key and one name
  *        'unsigned'    no script carries a signature
  *        'mixed'       anything else; each script's own state says more
- *        'changed'     the code around the scripts is not one this app makes
+ *        'changed'     claims a signature of its own, which this app never makes
  *        'uncheckable' this page has no WebCrypto
+ *        'not-script'  the list of scripts cannot be used; `problem` says why
  * `scripts` holds an openScript result for each, plus `repeated` (another one
  * has the same id). It is empty when the list itself was refused. `key` and
  * `name` are for the whole code and only set when state is 'signed'.
+ * `knownNotice` is false when the unsigned notice for older apps is not one this
+ * build could have written.
  * @param {string} text
  */
 async function openSeveral(text) {
-    const result = { kind: 'several', state: 'changed', text, problem: null, key: null, name: null, scripts: [] };
+    const result = { kind: 'several', state: 'not-script', text, problem: null, key: null, name: null, scripts: [], knownNotice: true };
     try {
         const data = JSON.parse(text);
-        result.problem = text.length > MAX_SEVERAL_CHARS ? 'This code is too big.'
-            : hasOwnField(data, 'sig') || hasOwnField(data, 'ev') ? 'A code with several scripts cannot carry its own signature.'
-            : problemWithScriptList(data.scripts);
+        if (hasOwnField(data, 'sig') || hasOwnField(data, 'ev')) {
+            result.state = 'changed';
+            result.problem = 'A code with several scripts cannot carry its own signature.';
+            return result;
+        }
+        result.problem = text.length > MAX_SEVERAL_CHARS ? 'This code is too big.' : problemWithScriptList(data.scripts);
         if (result.problem) return result;
 
         const opened = await Promise.all(data.scripts.map(openScript));
         const repeated = markRepeatedIds(opened);
         result.scripts = opened.map((s, i) => ({ ...s, repeated: repeated[i] }));
-        if (!isOwnNotice(text, data.scripts)) {
-            result.problem = 'The words around the scripts were changed.';
-            return result;
-        }
+        result.knownNotice = isOwnNotice(text, data.scripts);
         const [first] = opened;
         const all = (test) => opened.every(test);
         if (all(s => s.state === 'signed' && s.event && s.key === first.key && s.name === first.name) && !repeated.includes(true)) {
@@ -372,9 +412,9 @@ async function openCode(text) {
 // ─── Events this copy of the app has joined ─────────────────────────────────
 //
 // localStorage, one JSON list, newest join first:
-//   {key, joinedAt, badge: [4 word numbers] | null,
+//   {key, nameHash, joinedAt, badge: [4 word numbers] | null,
 //    scripts: [{id, revision, signedAt, hash, endsAt}]}
-// The event's name is never kept. The name starts with "conductor", so Clear
+// The event's name is never kept, only a fingerprint of it. The name starts with "conductor", so Clear
 // This Phone removes it with the rest.
 
 const JOINED_STORAGE_KEY = 'conductor-joined-events';
@@ -386,10 +426,10 @@ const DAY_MS = 24 * HOUR_MS;
 const FORGET_AFTER_END_MS = DAY_MS;
 const FORGET_LATEST_AFTER_END_MS = 7 * DAY_MS;
 /** The event's own end is a claim in the code; this is not. */
-const FORGET_AFTER_JOINING_MS = 60 * DAY_MS;
+const FORGET_AFTER_JOINING_MS = 400 * DAY_MS;
 
 /** When a joined event is forgotten: a day after it ends (or after joining, if
- *  that was later), at most 7 days after the end and 60 after joining. */
+ *  that was later), at most 7 days after the end and 400 after joining. */
 function forgetJoinedAt(event) {
     const joinedAt = event.joinedAt;
     const ends = event.scripts.map(s => s.endsAt).filter(Number.isFinite);
@@ -405,15 +445,22 @@ function forgetJoinedAt(event) {
 function readJoined(entry) {
     if (!isRecord(entry) || !fromCodeText(entry.key, 65) || !Number.isFinite(entry.joinedAt)) return null;
     const scripts = (Array.isArray(entry.scripts) ? entry.scripts : []).filter(s => isRecord(s) &&
-        SCRIPT_ID.test(s.id) && isWholeNumber(s.revision, MAX_REVISION) &&
-        Number.isFinite(s.signedAt) && typeof s.hash === 'string');
-    return { key: entry.key, joinedAt: entry.joinedAt, badge: isBadgeNumbers(entry.badge) ? entry.badge : null, scripts };
+        isScriptId(s.id) && isWholeNumber(s.revision, MAX_REVISION) &&
+        isWholeNumber(s.signedAt, MAX_SIGNED_MINUTES * MINUTE_MS) && typeof s.hash === 'string');
+    const nameHash = typeof entry.nameHash === 'string' ? entry.nameHash : null;
+    return { key: entry.key, nameHash, joinedAt: entry.joinedAt, badge: isBadgeNumbers(entry.badge) ? entry.badge : null, scripts };
 }
 
 /** The signed scripts in an openCode result: itself, or the ones it holds. */
 function signedScriptsIn(opened) {
     if (!opened || opened.state !== 'signed') return [];
     return opened.kind === 'several' ? opened.scripts : [opened];
+}
+
+/** True when a code signed with a joined event's key gives another event name. */
+function hasOtherName(event, opened) {
+    const [script] = signedScriptsIn(opened);
+    return event.nameHash !== null && event.nameHash !== script.nameHash;
 }
 
 /** Add what a script shows to a joined event. A revision already on record
@@ -477,6 +524,8 @@ function createJoinedEvents(storage) {
     /**
      * Remember a signed script's event (or a whole signed event) as joined. Only
      * for Go Live and an explicit "This is my event": never for opening a code.
+     * A code with the joined event's key but another event name leaves that event
+     * as it is; only switchTo takes on the other name.
      * @param {Object} opened - openCode result
      * @param {number[]|null} [badge] - badge.numbers, if worked out by now
      * @returns {boolean} false when there is no signature to remember it by
@@ -486,7 +535,9 @@ function createJoinedEvents(storage) {
         if (!scripts.length) return false;
         const events = list(now);
         const known = events.find(e => e.key === opened.key);
+        if (known && hasOtherName(known, opened)) return true;
         const event = known || { key: opened.key, badge: null, scripts: [] };
+        event.nameHash = scripts[0].nameHash;
         event.joinedAt = now;
         if (isBadgeNumbers(badge)) event.badge = badge;
         scripts.forEach(s => recordScript(event, s));
@@ -494,11 +545,11 @@ function createJoinedEvents(storage) {
         return true;
     }
 
-    /** Change one joined event, if it is one. */
-    function update(key, change, now) {
+    /** Change the joined event this signed code belongs to, if there is one. */
+    function update(opened, change, now) {
         const events = list(now);
-        const event = events.find(e => e.key === key);
-        if (!event) return;
+        const event = signedScriptsIn(opened).length ? events.find(e => e.key === opened.key) : null;
+        if (!event || hasOtherName(event, opened)) return;
         change(event);
         write(events);
     }
@@ -508,13 +559,13 @@ function createJoinedEvents(storage) {
      * recognised later. Joins nothing. Call after the status has been shown.
      */
     function noteSeen(opened, now = Date.now()) {
-        const scripts = signedScriptsIn(opened);
-        if (scripts.length) update(opened.key, event => scripts.forEach(s => recordScript(event, s)), now);
+        update(opened, event => signedScriptsIn(opened).forEach(s => recordScript(event, s)), now);
     }
 
-    /** Add the badge once it is worked out; joining does not wait for it. */
-    function setBadge(key, badge, now = Date.now()) {
-        if (isBadgeNumbers(badge)) update(key, event => { event.badge = badge; }, now);
+    /** Add the badge of a joined code once it is worked out; joining does not
+     *  wait for it. Does nothing for a code that is not joined. */
+    function setBadge(opened, badge, now = Date.now()) {
+        if (isBadgeNumbers(badge)) update(opened, event => { event.badge = badge; }, now);
     }
 
     function forget(key) {
@@ -523,14 +574,17 @@ function createJoinedEvents(storage) {
 
     /**
      * "I joined the wrong one": forget the event the warning named and join
-     * this one instead.
+     * this one instead. For status 'other-name' both have the same key, and the
+     * event starts again under this name.
      * @param {Object} opened - openCode result, state 'signed'
      * @param {string} wrongKey - facts.joined.key from the warning on screen
      * @returns {boolean} false, with nothing forgotten, when `opened` is not signed
      */
     function switchTo(opened, wrongKey, badge = null, now = Date.now()) {
         if (!signedScriptsIn(opened).length) return false;
+        const joined = list(now).find(e => e.key === opened.key);
         if (wrongKey !== opened.key) forget(wrongKey);
+        if (joined && hasOtherName(joined, opened)) forget(opened.key);
         return join(opened, badge, now);
     }
 
@@ -546,8 +600,9 @@ function isBadgeNumbers(v) {
 
 /**
  * Every status, in plain words: one sentence to say first, then the details,
- * and whether going live needs a second, explicit press. Nothing from the code
- * itself may ever go in here, and nothing that promises good intent.
+ * and whether going live needs a second, explicit press. `several` replaces the
+ * sentence for a code that holds several scripts. Nothing from the code itself
+ * may ever go in here, and nothing that promises good intent.
  */
 const CODE_STATUS = {
     'first-seen': { secondTap: false,
@@ -559,6 +614,9 @@ const CODE_STATUS = {
     'other-event': { secondTap: true,
         line: 'NOT from the event you joined.',
         detail: 'It is signed, but with a different key. Compare both badges with the one your organizer announced. If the one you joined was the wrong one, you can switch.' },
+    'other-name': { secondTap: true,
+        line: 'Made with your event\'s key, but it calls itself something else.',
+        detail: 'Compare both badges with the one your organizer announced, and ask your organizer about this copy.' },
     'unsigned-first': { secondTap: false,
         line: 'Not signed: this code can\'t show who made it.',
         detail: 'If your organizer announced a badge, this copy can\'t show it came from your organizer. Ask for one with the badge.' },
@@ -566,39 +624,68 @@ const CODE_STATUS = {
         line: 'Not signed. It does not carry your event\'s badge.',
         detail: 'This copy can\'t show it came from your organizer. Ask for one with the badge.' },
     'changed': { secondTap: true,
-        line: 'Changed after it was signed.',
-        detail: 'The words and the signature do not match, so there is no badge to show. Ask your organizer for a new copy.' },
+        line: 'The signature does not check out.',
+        detail: 'This code claims a signature that does not fit its words, so there is no badge to show. Ask your organizer for a new copy.' },
+    'not-script': { secondTap: true,
+        line: 'This is not a script this app can play.',
+        detail: 'It may be damaged or incomplete, or made for something else. Ask for a new copy.' },
     'uncheckable': { secondTap: false,
         line: 'This page can\'t check signatures.',
         detail: 'This code carries a signature, but this browser or page has no way to check it, so there is no badge to show.' },
     'older-copy': { secondTap: true,
         line: 'Older copy. This phone has seen a newer one.',
+        several: 'At least one script here is an older copy. This phone has seen a newer one.',
         detail: 'Both were signed by the event you joined. Ask for the newest copy.' },
     'same-revision-different-text': { secondTap: true,
         line: 'Two different copies have the same version number.',
+        several: 'At least one script here differs from the copy this phone saw, with the same version number.',
         detail: 'Both were signed by the event you joined, and this is not the one this phone saw first. Ask your organizer which one to use.' },
     'mixed': { secondTap: true,
-        line: 'The scripts in this code do not all carry one badge.',
-        detail: 'Each script is checked on its own. Look at the one you pick.' },
+        line: 'The scripts in this code do not all check out as one event.',
+        detail: 'Each script is checked on its own. Look at what it says for the one you pick.' },
 };
+
+/** Said after the sentence for a whole signed event: anyone can leave a script
+ *  out, or put in an old one, without breaking a signature. */
+const SEVERAL_SIGNED_LINE = 'Each script is signed on its own, so this copy may leave some out.';
+
+const UNKNOWN_NOTICE_NOTE = 'The note older copies of Conductor show was not one this version knows.';
+const REPEATED_SCRIPT_NOTE = 'This code holds another copy of the same script.';
 
 /** "This copy holds 3 scripts; there may be others." */
 function severalScriptsNote(count) {
     return 'This copy holds ' + countOfScripts(count) + '; there may be others.';
 }
 
+/** What a signed script can be, worst first. */
+const WORST_FIRST = ['other-event', 'other-name', 'same-revision-different-text', 'older-copy', 'same-event', 'first-seen'];
+
+/** Status code of one signed script, beside the joined event with its key. */
+function signedScriptStatus(script, match, anyJoined) {
+    if (!match) return anyJoined ? 'other-event' : 'first-seen';
+    if (hasOtherName(match, script)) return 'other-name';
+    const seen = match.scripts.find(s => s.id === script.scriptId);
+    if (seen && script.revision < seen.revision) return 'older-copy';
+    if (seen && script.revision === seen.revision && script.hash !== seen.hash) return 'same-revision-different-text';
+    return 'same-event';
+}
+
 /**
  * Work out what to say about an opened code, given what this copy of the app
- * remembers. Changes nothing.
+ * remembers. Changes nothing. For a whole signed event it is the status of the
+ * worst script in it.
  *
- * @param {Object} opened - openCode result. For a code with several scripts,
- *   ask again for the script the person picks: only that has a revision.
+ * @param {Object} opened - openCode result, or one of the `scripts` in it: ask
+ *   again for the script the person picks
  * @param {Array} joinedEvents - createJoinedEvents().list()
- * @returns {{code: string, line: string, detail: string, needsSecondTap: boolean, facts: Object}}
+ * @returns {{code: string, line: string, detail: string, note: string|null, needsSecondTap: boolean, facts: Object}}
+ *   note: one more plain sentence that changes nothing about the verdict, or null
  *   facts, null where there is nothing proved to show:
  *     key, name     for this code's badge: await getBadge(name, key)
  *     signedAt      ms, by the organizer's clock; show it, never compare it
  *     revision
+ *     scriptIndex   which script of a whole event is the older or differing
+ *                   copy; signedAt and revision are then of that script
  *     joined        {key, badge, signedAt, revision} the joined event to set
  *                   beside this code; signedAt and revision are of the copy of
  *                   this script seen before, null when it is a new script
@@ -606,31 +693,41 @@ function severalScriptsNote(count) {
  */
 function codeStatus(opened, joinedEvents) {
     const events = Array.isArray(joinedEvents) ? joinedEvents : [];
-    const state = opened ? opened.state : 'changed';
-    const signed = state === 'signed';
-    const match = signed ? events.find(e => e.key === opened.key) : null;
+    const state = opened ? opened.state : null;
+    const several = !!opened && opened.kind === 'several';
+    const scripts = signedScriptsIn(opened);
+    const match = scripts.length ? events.find(e => e.key === opened.key) : null;
     const beside = match || events[0] || null;
-    const seen = match && match.scripts.find(s => s.id === opened.scriptId);
 
     let code;
-    if (state === 'unsigned') code = events.length ? 'unsigned-after-joined' : 'unsigned-first';
-    else if (state === 'uncheckable' || state === 'mixed') code = state;
-    else if (!signed) code = 'changed'; // and anything unknown
-    else if (!match) code = events.length ? 'other-event' : 'first-seen';
-    else if (seen && opened.revision < seen.revision) code = 'older-copy';
-    else if (seen && opened.revision === seen.revision && opened.hash !== seen.hash) code = 'same-revision-different-text';
-    else code = 'same-event';
+    let script = null;
+    if (scripts.length) {
+        const codes = scripts.map(s => signedScriptStatus(s, match, events.length > 0));
+        code = WORST_FIRST.find(c => codes.includes(c));
+        script = scripts[codes.indexOf(code)];
+    } else if (state === 'unsigned') code = events.length ? 'unsigned-after-joined' : 'unsigned-first';
+    else if (state === 'changed' || state === 'uncheckable' || state === 'mixed') code = state;
+    else code = 'not-script'; // and anything unknown
 
-    const { line, detail, secondTap } = CODE_STATUS[code];
+    const text = CODE_STATUS[code];
+    // The dates of a whole event's scripts differ: give them only when the
+    // status is about one of them.
+    const about = !several || code === 'older-copy' || code === 'same-revision-different-text' ? script : null;
+    const seen = match && about && match.scripts.find(s => s.id === about.scriptId);
     return {
-        code, line, detail,
+        code,
+        line: several ? (text.several || text.line) + (script ? ' ' + SEVERAL_SIGNED_LINE : '') : text.line,
+        detail: text.detail,
+        note: several && !opened.knownNotice ? UNKNOWN_NOTICE_NOTE
+            : opened && opened.repeated ? REPEATED_SCRIPT_NOTE : null,
         // A page that cannot check cannot tell this from another event's code.
-        needsSecondTap: secondTap || (code === 'uncheckable' && events.length > 0),
+        needsSecondTap: text.secondTap || (code === 'uncheckable' && events.length > 0),
         facts: {
-            key: signed ? opened.key : null,
-            name: signed ? opened.name : null,
-            signedAt: signed ? opened.signedAt ?? null : null,
-            revision: signed ? opened.revision ?? null : null,
+            key: script ? script.key : null,
+            name: script ? script.name : null,
+            signedAt: about ? about.signedAt : null,
+            revision: about ? about.revision : null,
+            scriptIndex: about && several ? scripts.indexOf(about) : null,
             joined: beside && {
                 key: beside.key, badge: beside.badge,
                 signedAt: seen ? seen.signedAt : null, revision: seen ? seen.revision : null,
@@ -716,12 +813,21 @@ function badgeFromNumbers(numbers) {
 // One key per event, in its own database. The private half leaves this file
 // only inside the locked backup (exportLocked). It is stored as raw bytes, so
 // even a whole record run through JSON.stringify shows nothing of it.
+//
+// A record: {key, name, secret, createdAt, usedAt, keep, backedUpAt, scripts,
+// taken, sealedSinceImport, heldUntil}
+//   scripts   [{id, revision, signedMinutes, sig, endsAt}], the last signed copy
+//   taken     Map of script id to the highest revision number given out, which
+//             is ahead of `scripts` while a signature is being made
+//   sealedSinceImport   script ids sealed since a key file was read in, or null
+//             when none ever was
+//   heldUntil a key file may not make a key already here expire before this
 
 const EVENT_KEY_DB_NAME = 'conductor-event-keys';
 const EVENT_KEY_DB_VERSION = 1;
 const EVENT_KEY_STORE = 'keys';
 
-const KEY_KEPT_AFTER_END_MS = 7 * DAY_MS;
+const KEY_KEPT_AFTER_END_MS = 7 * DAY_MS;       // or after the last signing, if later
 const KEY_KEPT_UNUSED_MS = 30 * DAY_MS;         // nothing signed yet, so no end known
 const KEY_KEPT_AFTER_USE_MS = 365 * DAY_MS;     // whatever end the scripts claim
 
@@ -730,17 +836,54 @@ const PASSPHRASE_LETTERS = 'ABCDEFGHJKMNPQRSTVWXYZ0123456789';
 const KEY_FILE_PREFIX = 'conductor-key1_';
 const MAX_KEY_FILE_CHARS = 200000;
 
+/** A backup may be older than codes already sent out. The next copy of each
+ *  script skips this many revision numbers, so it does not look like an old one. */
+const REVISIONS_SKIPPED_AFTER_IMPORT = 100;
+
 /** When a stored key is deleted, or null for one the organizer chose to keep. */
 function keyExpiresAt(record) {
     if (record.keep) return null;
-    const ends = record.scripts.map(s => s.endsAt).filter(Number.isFinite);
-    if (!ends.length) return record.usedAt + KEY_KEPT_UNUSED_MS;
-    return Math.min(Math.max(...ends) + KEY_KEPT_AFTER_END_MS, record.usedAt + KEY_KEPT_AFTER_USE_MS);
+    const times = record.scripts.flatMap(s => [s.endsAt, s.signedMinutes * MINUTE_MS]).filter(Number.isFinite);
+    const at = times.length
+        ? Math.min(Math.max(...times) + KEY_KEPT_AFTER_END_MS, record.usedAt + KEY_KEPT_AFTER_USE_MS)
+        : record.usedAt + KEY_KEPT_UNUSED_MS;
+    return Math.max(at, record.heldUntil);
 }
 
 function isKeyExpired(record, now) {
     const at = keyExpiresAt(record);
     return at !== null && at <= now;
+}
+
+/**
+ * A key read from a file, added to what this phone holds under the same key.
+ * The file may be old, or made by someone who means harm: nothing already here
+ * is removed, taken back to an earlier revision or made to expire sooner.
+ */
+function mergeImportedKey(here, incoming) {
+    if (!here) return incoming;
+    const scripts = here.scripts.slice();
+    for (const s of incoming.scripts) {
+        const i = scripts.findIndex(o => o.id === s.id);
+        if (i < 0) scripts.push(s);
+        else if (s.revision > scripts[i].revision) scripts[i] = { ...s, endsAt: Math.max(s.endsAt, scripts[i].endsAt) };
+    }
+    return { ...here, usedAt: incoming.usedAt, scripts, sealedSinceImport: [], heldUntil: keyExpiresAt({ ...here, keep: false }) };
+}
+
+/**
+ * The script as eventToText writes it: only what the app knows and can show.
+ * Steps without an id get one from their place, so the same words always give
+ * the same text.
+ * @throws {Error} when it is not a script that can be played
+ */
+function textToSign(text) {
+    const data = JSON.parse(text);
+    if (!isRecord(data) || hasOwnField(data, 'scripts')) throw new Error('Only one script at a time can be signed.');
+    if (Array.isArray(data.timeline)) {
+        data.timeline = data.timeline.map((step, i) => isRecord(step) ? { ...step, id: step.id ?? 's' + (i + 1) } : step);
+    }
+    return eventToText(embeddedEventToEvent(validateAndComplete(data)));
 }
 
 /** What the page may see of a stored key: never the private half. */
@@ -836,22 +979,23 @@ function createEventKeys() {
         });
     }
 
+    const noKeyError = () => codedError('NO_KEY', 'This phone no longer holds the key for this event.');
+
     async function load(key) {
         const record = await inStore('readonly', store => store.get(key));
-        if (!record || isKeyExpired(record, Date.now())) {
-            const err = new Error('This phone no longer holds the key for this event.');
-            err.code = 'NO_KEY';
-            throw err;
-        }
+        if (!record || isKeyExpired(record, Date.now())) throw noKeyError();
         return record;
     }
 
-    /** Change a stored key in one step; does nothing if it is gone by now. */
-    function change(key, edit) {
-        return inStore('readwrite', store => {
+    /** Change a stored key in one transaction; does nothing if it is gone by now.
+     *  @returns {Promise<any>} what `edit` returned */
+    async function change(key, edit) {
+        let answer;
+        await inStore('readwrite', store => {
             const req = store.get(key);
-            req.onsuccess = () => { if (req.result) { edit(req.result); store.put(req.result); } };
+            req.onsuccess = () => { if (req.result) { answer = edit(req.result); store.put(req.result); } };
         });
+        return answer;
     }
 
     /**
@@ -859,8 +1003,11 @@ function createEventKeys() {
      * with the key for good.
      * @param {string} name
      * @returns {Promise<Object>} see publicKeyInfo
+     * @throws {Error} err.code 'BAD_NAME', with a sentence for the person
      */
     async function create(name) {
+        const problem = eventNameProblem(name);
+        if (problem) throw codedError('BAD_NAME', problem);
         const pair = await crypto.subtle.generateKey(SIGN_KEY_TYPE, true, ['sign', 'verify']);
         const { d } = await crypto.subtle.exportKey('jwk', pair.privateKey);
         const now = Date.now();
@@ -869,6 +1016,7 @@ function createEventKeys() {
             name: cleanEventName(name),
             secret: fromCodeText(d, 32).buffer,
             createdAt: now, usedAt: now, keep: false, backedUpAt: null, scripts: [],
+            taken: new Map(), sealedSinceImport: null, heldUntil: 0,
         };
         await inStore('readwrite', store => { store.put(record); });
         askToKeepStorage(); // not awaited
@@ -905,14 +1053,19 @@ function createEventKeys() {
 
     /**
      * Sign a script with an event's key. Sharing the same words again gives the
-     * very same text back; changed words get the next revision number.
+     * very same text back; changed words get a higher revision number. Signs
+     * only what eventToText writes, whatever else the text holds.
      * @param {string} key
      * @param {string} text - eventToText(event)
      * @param {{scriptId?: string, afterRevision?: number}} [opts] - scriptId
      *   from an earlier seal of this script; afterRevision: the revision being
      *   edited, when that copy came from a co-organizer
-     * @returns {Promise<{text: string, scriptId: string, revision: number}>}
-     * @throws {Error} err.code 'NO_KEY' when the key is gone or expired
+     * @returns {Promise<{text: string, scriptId: string, revision: number, alreadyOver: boolean}>}
+     *   alreadyOver: the script has ended by this phone's clock, perhaps a wrong
+     *   date; ask before sharing it
+     * @throws {Error} err.code 'NO_KEY' when the key is gone or expired;
+     *   'REVISION_LIMIT' when this script id has no numbers left: seal it
+     *   without a scriptId
      */
     function seal(key, text, opts = {}) {
         const result = sealing.then(() => sealNow(key, text, opts));
@@ -920,25 +1073,53 @@ function createEventKeys() {
         return result;
     }
 
-    async function sealNow(key, text, { scriptId = newScriptId(), afterRevision = 0 }) {
+    async function sealNow(key, text, { scriptId, afterRevision }) {
+        const isNew = !scriptId;
+        scriptId = scriptId || newScriptId();
+        if (!isScriptId(scriptId)) throw new Error('Not a script id.');
+        const after = Number.isInteger(afterRevision) && afterRevision > 0 ? afterRevision : 0;
+        const words = textToSign(text);
         const record = await load(key);
         const signer = await signerFor(record);
+        const answer = (sealedText, revision, endsAt) => ({ text: sealedText, scriptId, revision, alreadyOver: endsAt <= Date.now() });
+
         const last = record.scripts.find(s => s.id === scriptId);
-        if (last && last.revision >= afterRevision) {
-            const again = joinSigned(bodyToSign(text, signer, { scriptId, ...last }), last.sig);
-            if ((await openScript(again)).state === 'signed') return { text: again, scriptId, revision: last.revision };
+        if (last && last.revision >= after) {
+            const again = joinSigned(bodyToSign(words, signer, { scriptId, ...last }), last.sig);
+            const opened = await openScript(again);
+            if (opened.state === 'signed') return answer(again, last.revision, opened.endsAt);
         }
-        const revision = Math.max(last ? last.revision : 0, afterRevision) + 1;
+        const revision = await takeRevision(key, scriptId, after, isNew);
         const signedMinutes = Math.floor(Date.now() / MINUTE_MS);
-        const sealed = await sealText(text, signer, { scriptId, revision, signedMinutes });
-        const { event, problem, endsAt } = await openScript(sealed);
-        if (!event) throw new Error(problem);
+        const sealed = await sealText(words, signer, { scriptId, revision, signedMinutes });
+        const { endsAt } = await openScript(sealed);
         await change(key, r => {
             r.usedAt = Date.now();
-            r.scripts = r.scripts.filter(s => s.id !== scriptId);
+            r.heldUntil = 0; // the organizer's own signing decides again
+            const known = r.scripts.find(s => s.id === scriptId);
+            if (known && known.revision > revision) return; // another tab was faster
+            r.scripts = r.scripts.filter(s => s !== known);
             r.scripts.push({ id: scriptId, revision, signedMinutes, sig: sealed.slice(-88, -2), endsAt });
         });
-        return { text: sealed, scriptId, revision };
+        return answer(sealed, revision, endsAt);
+    }
+
+    /** Give out the next revision number. Read and written in one transaction,
+     *  so two tabs can never sign different words under one number. */
+    async function takeRevision(key, scriptId, after, isNew) {
+        const revision = await change(key, r => {
+            const last = r.scripts.find(s => s.id === scriptId);
+            const highest = Math.max(last ? last.revision : 0, r.taken.get(scriptId) || 0);
+            const skips = !isNew && r.sealedSinceImport && !r.sealedSinceImport.includes(scriptId);
+            const next = Math.max(highest + (skips ? REVISIONS_SKIPPED_AFTER_IMPORT : 0), after) + 1;
+            if (next > MAX_REVISION) return 0;
+            r.taken.set(scriptId, next);
+            if (r.sealedSinceImport) r.sealedSinceImport.push(scriptId);
+            return next;
+        });
+        if (revision === undefined) throw noKeyError();
+        if (revision === 0) throw codedError('REVISION_LIMIT', 'This script has no version numbers left. Share it as a new script.');
+        return revision;
     }
 
     /**
@@ -959,7 +1140,7 @@ function createEventKeys() {
     }
 
     /**
-     * Take in a file made by exportLocked.
+     * Take in a file made by exportLocked. A key already here only ever gains by it.
      * @returns {Promise<Object>} see publicKeyInfo
      * @throws {Error} with a plain sentence
      */
@@ -974,26 +1155,17 @@ function createEventKeys() {
         }
         const incoming = await readKeyFile(bytes);
         const now = Date.now();
-        // The copy already here may be ahead; keep the later revision of each script.
         await inStore('readwrite', store => {
             const req = store.get(incoming.key);
             req.onsuccess = () => {
-                const here = req.result;
-                const scripts = here ? here.scripts.slice() : [];
-                for (const s of incoming.scripts) {
-                    const i = scripts.findIndex(o => o.id === s.id);
-                    if (i < 0) scripts.push(s);
-                    else if (s.revision > scripts[i].revision) scripts[i] = s;
-                }
-                store.put({ ...(here || incoming), usedAt: now, scripts });
+                const merged = mergeImportedKey(req.result, incoming);
+                // Expired: then so is a copy still lying here.
+                if (isKeyExpired(merged, now)) store.delete(merged.key); else store.put(merged);
             };
         });
-        askToKeepStorage(); // not awaited
         const info = await get(incoming.key);
-        if (!info) {
-            await remove(incoming.key);
-            throw new Error('This key has expired: its event ended more than 7 days ago.');
-        }
+        if (!info) throw new Error('This key has expired: its event ended more than 7 days ago.');
+        askToKeepStorage(); // not awaited
         return info;
     }
 
@@ -1011,9 +1183,10 @@ async function readKeyFile(bytes) {
             key: data.key, name: data.name, secret: secret.buffer,
             createdAt: Number.isFinite(data.createdAt) ? data.createdAt : now,
             usedAt: now, keep: false, backedUpAt: now,
-            scripts: data.scripts.filter(s => SCRIPT_ID.test(s.id) && isWholeNumber(s.revision, MAX_REVISION) &&
+            scripts: data.scripts.filter(s => isScriptId(s.id) && isWholeNumber(s.revision, MAX_REVISION) &&
                 isWholeNumber(s.signedMinutes, MAX_SIGNED_MINUTES) && fromCodeText(s.sig, 64) && Number.isFinite(s.endsAt))
                 .map(({ id, revision, signedMinutes, sig, endsAt }) => ({ id, revision, signedMinutes, sig, endsAt })),
+            taken: new Map(), sealedSinceImport: [], heldUntil: 0,
         };
         // Both halves must belong together, or it would sign codes nobody can check.
         const probe = '{"title":"","ev":{}}';

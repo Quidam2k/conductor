@@ -9,7 +9,7 @@ const app = loadApp();
 const openScript = app('openScript');
 const sealText = app('sealText');
 const STAMP = { scriptId: 'abcd2345', revision: 3, signedMinutes: 32000000 };
-const FACTS = ['key', 'name', 'scriptId', 'revision', 'signedAt', 'hash'];
+const FACTS = ['key', 'name', 'nameHash', 'scriptId', 'revision', 'signedAt', 'hash'];
 
 let cached;
 async function sealed() {
@@ -94,8 +94,8 @@ test('sig moved, repeated, renamed or removed', async () => {
 test('spaces, a byte order mark, and text that is not a script', async () => {
     const { text } = await sealed();
     for (const t of [text + ' ', text + '\n', ' ' + text, text.replace(/\}$/, ' }'), text.replace('{"title":', '{"title": ')]) await expectRefused(t);
-    for (const t of ['\uFEFF' + text, '', 'null', '5', '[]', '[' + text + ']', 'hello', text + text, '['.repeat(200000)]) await expectRefused(t);
-    for (const t of [undefined, null, 5, {}, [text], { toString: () => text }]) await expectRefused(t);
+    for (const t of ['\uFEFF' + text, '', 'null', '5', '[]', '[' + text + ']', 'hello', text + text, '['.repeat(200000)]) await expectRefused(t, 'not-script');
+    for (const t of [undefined, null, 5, {}, [text], { toString: () => text }]) await expectRefused(t, 'not-script');
 });
 
 test('repeated members are refused even when the key holder signed them', async () => {
@@ -169,13 +169,15 @@ test('huge numbers and broken characters in the script itself', async () => {
 test('a signed text that is not a playable script says so', async () => {
     const { signer } = await sealed();
     const r = await openScript(await signRaw(JSON.stringify({ title: 'x', ev: ev(signer) }), signer));
-    expect(r.event).toBe(null);
+    expect(r).toMatchObject({ state: 'signed', event: null });
     expect(r.problem).toContain('missing required fields');
+    // With no signature either, it is not a script at all.
+    expect((await expectRefused('{"title":"x"}', 'not-script')).problem).toContain('missing required fields');
 });
 
 test('several scripts are never opened or sealed as one', async () => {
     const { signer } = await sealed();
-    await expectRefused(JSON.stringify(script({ scripts: [] })));
+    await expectRefused(JSON.stringify(script({ scripts: [] })), 'not-script');
     await expectRefused(await signRaw(JSON.stringify({ ...script({ scripts: [] }), ev: ev(signer) }), signer));
     await expect(sealText(JSON.stringify(script({ scripts: [] })), signer, STAMP)).rejects.toThrow('Only one script');
 });
@@ -188,6 +190,19 @@ test('sealing again replaces the old signature; the hash ignores which signature
     expect(b.state).toBe('signed');
     expect(b.hash).toBe(a.hash);
     expect((await openScript(await sealText(text, signer, { ...STAMP, revision: 4 }))).hash).not.toBe(a.hash);
+    // Nor the minute it was signed; any other word counts.
+    expect((await openScript(await sealText(text, signer, { ...STAMP, signedMinutes: 32000009 }))).hash).toBe(a.hash);
+    expect((await openScript(await sealText(JSON.stringify(script({ title: 'Freeze.' })), signer, STAMP))).hash).not.toBe(a.hash);
+    expect((await openScript(await sealText(JSON.stringify(script({ t: 5 })), signer, STAMP))).hash).not.toBe(a.hash);
+});
+
+test('a browser that has no such signatures cannot blame the code; a broken key can', async () => {
+    const { text } = await sealed();
+    const withImport = (importKey) => loadApp({ globals: { crypto: { subtle: {
+        digest: (...a) => crypto.subtle.digest(...a), verify: (...a) => crypto.subtle.verify(...a), importKey } } } })('openScript');
+    const fail = (name) => () => Promise.reject(Object.assign(new Error('no'), { name }));
+    expect(await withImport(fail('NotSupportedError'))(text)).toMatchObject({ state: 'uncheckable', key: null });
+    expect(await withImport(fail('DataError'))(text)).toMatchObject({ state: 'changed', key: null });
 });
 
 test('without WebCrypto a signed script is uncheckable, and a broken one is still changed', async () => {
@@ -202,13 +217,31 @@ test('without WebCrypto a signed script is uncheckable, and a broken one is stil
     }
 });
 
-test('event names are cleaned before signing', () => {
+test('event names: tidied when typed, and what cannot be seen is refused', () => {
     const clean = app('cleanEventName');
-    expect(clean('  Big \u202E March\n2 ')).toBe('Big March 2');
-    expect(clean('x\ud800y')).toBe('xy');
-    expect(clean('')).toBe('Conductor event');
-    expect(clean(null)).toBe('Conductor event');
+    const problem = app('eventNameProblem');
+    const isClean = app('isCleanEventName');
+    expect(clean('  Big\u00A0 March\n2 ')).toBe('Big March 2');
+    expect(clean('Marche e\u0301te\u0301')).toBe('Marche \u00e9t\u00e9');
     expect(Array.from(clean('\ud83d\ude00'.repeat(200))).length).toBe(80);
-    for (const n of ['a'.repeat(79) + ' b', '\ud83d\ude00 party', 'Marche ete\u0301']) expect(app('isCleanEventName')(clean(n))).toBe(true);
+    const family = '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}';
+    for (const n of ['Big March', 'a'.repeat(79) + ' b', '\ud83d\ude00 party', '\u2764\uFE0F', '1\uFE0F\u20E3 way', family, family.repeat(40), 'Marche e\u0301te\u0301', '\u5927\u884C\u9032', '10']) {
+        expect(problem(n), n).toBe(null);
+        expect(isClean(clean(n)), n).toBe(true);
+    }
+    for (const n of ['', ' \n', null, undefined, '\u3000', '\u0301']) expect(problem(n), String(n)).toContain('give the event a name');
+    for (const n of ['\u3164', '\u2800', '\u200B', 'Big\u00ADMarch', 'Big\u200CMarch', 'Big\u200DMarch', 'Big \u202E March', 'Big\u2800March', 'x\u{E0041}',
+        'Big\uFE0FMarch', '\ud83d\ude00\u200D', 'x\ud800y', 'a\u0007b']) {
+        if (n !== '\ud83d\ude00\u200D') expect(problem(n), JSON.stringify(n)).toContain('can\'t be seen');
+        expect(isClean(n), JSON.stringify(n)).toBe(false);
+    }
+    for (const n of ['a  b', ' a', 'a\u00A0b', 'e\u0301', 'a'.repeat(81), 5, null]) expect(isClean(n)).toBe(false);
     expect(app('newScriptId')()).toMatch(/^[a-z0-9]{8}$/);
+});
+
+test('a signed name that is blank or hides something does not check out', async () => {
+    for (const n of ['\u3164', 'Big\u00ADMarch', 'Big\u200CMarch', 'e\u0301', 'a  b']) {
+        const signer = await newSigner(n);
+        await expectRefused(await signRaw(JSON.stringify({ ...script(), ev: ev(signer) }), signer));
+    }
 });
