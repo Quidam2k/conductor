@@ -274,8 +274,10 @@ const isEditorScreen = (mode) => String(mode).startsWith('editor-');
 /** True if a reload on this screen would lose something: a run, typing in the
  *  editor, or a previewed event that no code brings back. */
 function reloadLoses(mode) {
+    const code = currentCode();
+    const comesBack = (code && code.opened.origin !== 'pack') || readLoadedCode();
     return mode === 'live' || mode === 'practice' || isEditorScreen(mode)
-        || (mode === 'preview' && !!state.event && !currentCode() && !readLoadedCode());
+        || (mode === 'preview' && !!state.event && !comesBack);
 }
 
 // Back-swipe guard: each screen transition pushes a history entry, so the

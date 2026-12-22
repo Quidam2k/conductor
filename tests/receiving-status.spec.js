@@ -228,3 +228,46 @@ test('the voice pack hint of one event never lands on the next', async ({ page }
     await page.evaluate(async () => { window.__release(); await new Promise(r => setTimeout(r, 500)); });
     await expect(page.locator('#preview-pack-hint')).toBeHidden();
 });
+
+// ─── Events that come out of a voice pack ───────────────────────────────────
+
+/** Install one of our own demo packs and load the event in it, by its button. */
+async function loadPackEvent(page) {
+    await page.evaluate(async () => {
+        const zip = await (await fetch('packs/demo-the-stillness.zip')).arrayBuffer();
+        await packManager.importPackWithValidation(zip);
+        transitionTo('packs');
+    });
+    await page.locator('.pack-event-load').first().click();
+    await onScreen(page, 'preview');
+}
+
+test('a pack\'s event opens without a warning on a phone that has joined nothing', async ({ page }) => {
+    await start(page);
+    await loadPackEvent(page);
+    await expect(box(page)).toBeHidden();
+    await expect(page.locator('#preview-calls-itself')).toBeHidden();
+    expect(await page.evaluate(() => reloadLoses('preview'))).toBe(true); // no code brings it back
+    await page.click('#btn-go-live');
+    await expect(page.locator('#code-warning')).toBeHidden();
+    await expect(page.locator('#preflight-overlay')).toBeVisible();
+});
+
+test('after joining an event, a pack\'s event is an unsigned code like any other', async ({ page }) => {
+    await join(page, (await sign(await newSigner())).code);
+    await loadPackEvent(page);
+    await hasStatus(page, 'unsigned-after-joined');
+    await expect(box(page)).toHaveClass(/loud/);
+    await page.click('#btn-go-live');
+    await expect(page.locator('#code-warning')).toBeVisible();
+    await expect(page.locator('#preflight-overlay')).toBeHidden();
+    await page.click('#btn-code-warning-go');
+    await expect(page.locator('#preflight-overlay')).toBeVisible();
+    await page.click('#btn-preflight-cancel');
+    await page.click('#btn-preview-back');
+    await onScreen(page, 'packs');
+    // Our own demo button is made by this app, and still asks nothing
+    await page.evaluate(() => { transitionTo('input'); loadDemo(); });
+    await onScreen(page, 'preview');
+    await expect(box(page)).toBeHidden();
+});

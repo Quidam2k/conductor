@@ -799,7 +799,7 @@ $('pack-list').addEventListener('click', async (e) => {
             showBanner('packs-banner', 'This pack event cannot be loaded. ' + friendlyError(err.message), 'warning');
             return;
         }
-        state.event = embeddedEventToEvent(checked);
+        adoptCode(unsignedCopy(checked, 'pack'));
         clearLoadedCode(); // an earlier paste must not resurface over this one
         state.previewReturnTo = 'packs';
         transitionTo('preview');

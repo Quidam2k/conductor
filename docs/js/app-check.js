@@ -29,8 +29,8 @@ function endQuestions() {
 }
 
 /**
- * The code state.event came from, or null for an event built in the editor or
- * taken from a pack: those are other objects, so they never inherit a badge.
+ * The code state.event came from, or null for an event built in the editor:
+ * that is another object, so it never inherits a badge.
  */
 function currentCode() {
     return state.event && state.codeSource && state.codeSource.event === state.event ? state.codeSource : null;
@@ -40,8 +40,8 @@ function currentCode() {
  * Stands in for an openCode result where there is no code text to check.
  * @param {EmbeddedEvent|null} event
  * @param {string|null} [origin] - 'demo' or 'restarted': made by this phone, so
- *     nobody's signature is missing from it. Null for typed text, which can
- *     come from anybody.
+ *     nobody's signature is missing from it. 'pack': from a voice pack. Null
+ *     for typed text. Those two can come from anybody.
  */
 function unsignedCopy(event, origin = null) {
     return { kind: 'script', state: 'unsigned', text: null, event, problem: null, origin };
@@ -207,9 +207,11 @@ function signedText(signedAt, revision) {
 }
 
 /** codeStatus for anything adoptCode or the picker holds, or null when there
- *  is nothing to say (the built-in demo). */
+ *  is nothing to say: the built-in demo, and an event from a voice pack on a
+ *  phone that has joined no event it could be mistaken for. */
 function statusOf(opened) {
     if (opened.origin === 'demo') return null;
+    if (opened.origin === 'pack' && !joined.list().length) return null;
     if (opened.origin === 'restarted') {
         return {
             code: 'restarted', needsSecondTap: false, note: null, facts: {},
