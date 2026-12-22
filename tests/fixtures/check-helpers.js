@@ -63,6 +63,7 @@ async function join(page, code) {
     await openLink(page, code);
     await page.click('#code-status button:has-text("This Is My Event")');
     await hasStatus(page, 'same-event');
+    await expect(page.locator('#code-status .code-badge-pair')).toHaveCount(2); // kept only once it is worked out
 }
 
 module.exports = { app, encode, soon, sign, unsigned, several, quiet, onScreen, openHome, openLink, hasStatus, join, newSigner, signRaw, ev, script };
