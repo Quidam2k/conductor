@@ -14,15 +14,15 @@ const openHash = (page, code) => page.evaluate((c) => { location.hash = c; }, co
 
 // ─── Names ──────────────────────────────────────────────────────────────────
 
-const POSING = 'Crimson Falcon, Quiet Harbor';
+const POSING = 'Crimson Falcon, Quiet Otter';
 
 test('a name that looks like a badge is refused when an event is named', async ({ page }) => {
     await page.goto('/');
     const refused = await page.evaluate((names) => names.map(n => eventNameProblem(n)),
-        [POSING, 'crimson falcon quiet harbor', 'CrimsonFalcon QuietHarbor', 'Our badge: Crimson-Falcon / Quiet Harbor!']);
+        [POSING, 'crimson falcon quiet otter', 'CrimsonFalcon QuietOtter', 'Our badge: Crimson-Falcon / Quiet Otter!']);
     for (const r of refused) expect(r).toContain('reads like a badge');
     const fine = await page.evaluate((names) => names.map(n => eventNameProblem(n)),
-        ['Big March', 'Crimson Falcon', 'The Quiet Garden Party', 'Night Market at Harbor Bridge', 'Central Station Piano Freeze', '大行進']);
+        ['Big March', 'Crimson Falcon', 'The Quiet Garden Party', 'Night Market at Harbor Bridge', 'Central Station Piano Freeze', 'Street Theater Festival Closing Dance', '大行進']);
     expect(fine).toEqual(fine.map(() => null));
     expect(await page.evaluate((n) => eventKeys.create(n).then(() => 'made', e => e.code), POSING)).toBe('BAD_NAME');
     expect(await page.evaluate((n) => eventNameFor({ title: n }), POSING)).toBe('Event');
@@ -33,7 +33,7 @@ test('a code signed with such a name still opens and checks out, but the name is
     await openLink(page, code);
     await hasStatus(page, 'first-seen');
     await expect(box(page).locator('.code-badge-pair')).toHaveCount(2);
-    await expect(box(page)).not.toContainText(/Crimson|Falcon|Harbor/);
+    await expect(box(page)).not.toContainText(/Crimson|Falcon|Otter/);
     await expect(box(page)).toContainText('looks like a badge, so it is not shown');
     await expect(page.locator('#preview-actions li')).toHaveCount(2);
 });

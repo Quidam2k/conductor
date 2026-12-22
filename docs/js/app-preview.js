@@ -496,12 +496,15 @@ async function runPreflight(evt) {
     return rows;
 }
 
+let preflightRun = 0;
+
 /**
  * Open the full preflight card before entering Live. onConfirm runs only if the
  * user taps "Enter Live" (a fresh gesture that lets enterLive re-unlock audio).
  * The opening gesture already unlocked audio here for the check-5 readout.
  */
 function showPreflight(evt, onConfirm) {
+    const run = ++preflightRun;
     const overlay = $('preflight-overlay');
     const checkingEl = $('preflight-checking');
     const rowsEl = $('preflight-rows');
@@ -536,7 +539,8 @@ function showPreflight(evt, onConfirm) {
     $('btn-preflight-close').addEventListener('click', cancel);
 
     runPreflight(evt).then(rows => {
-        if (overlay.style.display === 'none') return; // user backed out mid-check
+        // Backed out mid-check, perhaps into the card of another event
+        if (run !== preflightRun || overlay.style.display === 'none') return;
         checkingEl.style.display = 'none';
         rowsEl.style.display = '';
         rowsEl.innerHTML = rows.map(r =>

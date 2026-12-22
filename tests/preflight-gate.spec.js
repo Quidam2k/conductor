@@ -85,6 +85,26 @@ test('preflight: Back closes the card and stays on preview', async ({ page }) =>
     await waitForScreen(page, 'screen-preview');
 });
 
+test('preflight: a card left early never fills in the next one', async ({ page }) => {
+    await page.goto('/');
+    await waitForScreen(page, 'screen-input');
+    await loadPlainEvent(page);
+    await page.evaluate(() => {
+        window.__finish = [];
+        runPreflight = () => new Promise(done => window.__finish.push(
+            (label) => done([{ status: 'ok', label, detail: '' }])));
+    });
+    await page.click('#btn-go-live');
+    await page.click('#btn-preflight-cancel');
+    await page.click('#btn-go-live');
+    await expect.poll(() => page.evaluate(() => window.__finish.length)).toBe(2);
+    await page.evaluate(() => window.__finish[0]('first card'));
+    await page.waitForTimeout(200);
+    await expect(page.locator('#btn-preflight-go')).toBeDisabled();
+    await page.evaluate(() => window.__finish[1]('second card'));
+    await expect(page.locator('#preflight-rows')).toHaveText(/second card/);
+});
+
 // ─────────────────────────────────────────────────────────────────────
 // A missing recorded cue WARNS but does not block entry (advisory).
 // ─────────────────────────────────────────────────────────────────────

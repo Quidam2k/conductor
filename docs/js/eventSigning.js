@@ -85,17 +85,16 @@ function cleanEventName(value) {
 
 /**
  * True for a name that could be taken for a badge: two pairs of badge words in
- * it. Such a name costs nothing to make up, a real badge costs years. Either
- * list will do for either word: nobody knows which list "harbor" is in.
+ * it, made the way real ones are, an adjective and then a noun. Such a name
+ * costs nothing to make up, a real badge costs years.
  */
 function looksLikeBadge(name) {
     if (typeof BADGE_ADJECTIVES === 'undefined' || typeof BADGE_NOUNS === 'undefined') return false;
     const words = name.normalize('NFKD').replace(/\p{M}/gu, '').replace(/(\p{Ll})(\p{Lu})/gu, '$1 $2')
         .toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
-    const isBadgeWord = (word) => BADGE_ADJECTIVES.includes(word) || BADGE_NOUNS.includes(word);
     let pairs = 0;
     for (let i = 0; i + 1 < words.length; i++) {
-        if (isBadgeWord(words[i]) && isBadgeWord(words[i + 1])) { pairs++; i++; }
+        if (BADGE_ADJECTIVES.includes(words[i]) && BADGE_NOUNS.includes(words[i + 1])) { pairs++; i++; }
     }
     return pairs >= 2;
 }

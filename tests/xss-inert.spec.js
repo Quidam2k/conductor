@@ -556,7 +556,7 @@ const SAFE_CONCAT = new Map([
     ['recordingBlockHtml:kind', "parameter: callers pass 'main' or 'prep-lead'"],
     ['createActionEditForm:index', 'parameter: the row index'],
     ['renderPackManager:Object.keys(manifest.cues).length', 'a count'],
-    ['renderDraftList:draft.actions.length', 'a count: guarded by Array.isArray'],
+    ['createDraftCard:draft.actions.length', 'a count: guarded by Array.isArray'],
 ]);
 const SAFE_CONCAT_SQ = new Set([...SAFE_CONCAT.keys()].map(squash));
 // From SAFE, only whole expressions; its bare names must be scoped above.

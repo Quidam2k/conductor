@@ -31,7 +31,7 @@ test('first signed code: calm, with its badge; "This Is My Event" joins, Practic
     await box(page).getByRole('button', { name: 'This Is My Event' }).click();
     await hasStatus(page, 'same-event');
     await expect(box(page).locator('.code-line')).toBeFocused();
-    await expect(box(page)).toContainText(/Signed \w{3}, \w{3} \d+, \d+:\d\d [AP]M, version 1\./);
+    await expect(box(page)).toContainText(/Signed \w{3}, \w{3} \d+(, \d{4})?, \d+:\d\d [AP]M, version 1\./);
 
     await openLink(page, code); // still known after the page is loaded again
     await hasStatus(page, 'same-event');
