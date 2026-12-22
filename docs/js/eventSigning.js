@@ -639,3 +639,74 @@ function codeStatus(opened, joinedEvents) {
         },
     };
 }
+
+// ─── Badge ──────────────────────────────────────────────────────────────────
+
+/** PROVISIONAL until timed on a mid-range phone. Changing it changes every
+ *  badge, so settle it before the first release that shows one. */
+const BADGE_ROUNDS = 600000;
+
+/** Text on a badge colour, or the page behind it: the dark theme's background. */
+const BADGE_INK = '#0f0f1a';
+
+/** All at least 7:1 against BADGE_INK, either way round. A memory aid only: a
+ *  colour follows from its words and adds nothing to check. */
+const BADGE_COLORS = [
+    ['red', '#ff9a9a'], ['orange', '#ffb066'], ['yellow', '#ffe066'], ['lime', '#c5e866'],
+    ['green', '#7ddc8a'], ['teal', '#5fd9c4'], ['sky blue', '#7cc8ff'], ['lavender', '#b9b4ff'],
+    ['pink', '#ff9fd6'], ['tan', '#d9bf99'], ['silver', '#c3c9d4'], ['white', '#ffffff'],
+];
+
+const badgeCache = new Map();
+const MAX_CACHED_BADGES = 100;
+
+/**
+ * The badge for an event: slow on purpose, so a matching one is costly to
+ * find. Never make the page wait for it.
+ * @param {string} name - event name, as signed
+ * @param {string} key - event public key
+ * @returns {Promise<Object>} see badgeFromNumbers
+ */
+function getBadge(name, key) {
+    const id = key + ' ' + name;
+    let badge = badgeCache.get(id);
+    if (!badge) {
+        badge = workOutBadge(name, key).then(badgeFromNumbers);
+        if (badgeCache.size >= MAX_CACHED_BADGES) badgeCache.delete(badgeCache.keys().next().value);
+        badgeCache.set(id, badge);
+        badge.catch(() => badgeCache.delete(id));
+    }
+    return badge;
+}
+
+/** 40 bits of PBKDF2-SHA-512 as four word numbers. */
+async function workOutBadge(name, key) {
+    const utf8 = new TextEncoder();
+    const keyBytes = fromCodeText(key, 65);
+    if (!keyBytes) throw new Error('Not an event key.');
+    const material = await crypto.subtle.importKey('raw', keyBytes, 'PBKDF2', false, ['deriveBits']);
+    const bits = new Uint8Array(await crypto.subtle.deriveBits(
+        { name: 'PBKDF2', hash: 'SHA-512', salt: utf8.encode('conductor badge 1\n' + name), iterations: BADGE_ROUNDS },
+        material, 40));
+    const all = bits.reduce((n, b) => n * 256 + b, 0); // 40 bits fit a number exactly
+    return [30, 20, 10, 0].map(shift => Math.floor(all / 2 ** shift) % 1024);
+}
+
+/**
+ * Words and colours for four word numbers (as kept for a joined event).
+ * @param {number[]} numbers
+ * @returns {{numbers: number[], text: string, pairs: {text: string, color: string, colorName: string}[]}}
+ *   text is "Crimson Falcon, Quiet Harbor"
+ */
+function badgeFromNumbers(numbers) {
+    if (typeof BADGE_ADJECTIVES === 'undefined' || typeof BADGE_NOUNS === 'undefined' ||
+        BADGE_ADJECTIVES.length !== 1024 || BADGE_NOUNS.length !== 1024) throw new Error('The badge words are missing.');
+    if (!isBadgeNumbers(numbers)) throw new Error('Not a badge.');
+    const capital = (word) => word[0].toUpperCase() + word.slice(1);
+    const pair = (adjective, noun) => {
+        const [colorName, color] = BADGE_COLORS[(adjective + noun) % BADGE_COLORS.length];
+        return { text: capital(BADGE_ADJECTIVES[adjective]) + ' ' + capital(BADGE_NOUNS[noun]), color, colorName };
+    };
+    const pairs = [pair(numbers[0], numbers[1]), pair(numbers[2], numbers[3])];
+    return { numbers, text: pairs[0].text + ', ' + pairs[1].text, pairs };
+}
