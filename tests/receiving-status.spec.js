@@ -60,3 +60,56 @@ test('the list of a mixed code shows no event names, since it shows no badges', 
     await expect(page.locator('#whole-list li')).toHaveCount(2);
     await expect(page.locator('#screen-whole')).not.toContainText(/Crimson|Big March/);
 });
+
+// ─── A step before the start time ───────────────────────────────────────────
+
+/** An event whose start time is far off, with steps `early` seconds from now. */
+function earlyEvent(early, startsIn = 24 * 3600) {
+    const now = Math.floor(Date.now() / 1000) * 1000;
+    const at = (sec) => new Date(now + sec * 1000).toISOString();
+    return soon({ startTime: at(startsIn), timeline: [...early, startsIn].map((sec, i) => ({ time: at(sec), action: 'Step ' + (i + 1) })) });
+}
+
+test('steps before the start time say so, and every start shown is the first thing that happens', async ({ page }) => {
+    await join(page, (await sign(await newSigner())).code); // so that an unsigned code brings up the warning
+    const body = earlyEvent([120, 24 * 3600 - 90, 24 * 3600 - 7]);
+    await openLink(page, unsigned(body));
+    await expect(page.locator('#preview-actions .action-time')).toHaveText(
+        ['23 hr 58 min before the start', '1 min 30 s before the start', '7 s before the start', '0s']);
+    // The long time wraps beside the words instead of squeezing them, on a small phone too
+    await page.setViewportSize({ width: 320, height: 640 });
+    const [time, words] = await Promise.all(['.action-time', '.action-body'].map(s => page.locator('#preview-actions li').first().locator(s).boundingBox()));
+    expect(time.width).toBeLessThan(110);
+    expect(words.width).toBeGreaterThan(110);
+    await expect(page.locator('#preview-actions li').nth(1)).toContainText('At 1 min 30 s before the start: Step 2!');
+
+    const first = await page.evaluate((t) => new Date(t).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric',
+        hour: 'numeric', minute: '2-digit', hour12: true, timeZoneName: 'short' }), body.timeline[0].time);
+    await expect(box(page)).toContainText('Starts ' + first + '.');
+    await expect(page.locator('#preview-summary')).toContainText('It starts ' + first + ' by this phone\'s clock, 23 hr 58 min before the start time given above.');
+    // Go Live opens by the first step too
+    await page.click('#btn-go-live');
+    await expect(page.locator('#code-warning .code-starts')).toHaveText(/^Starts in 1 min \d+ s \(/);
+    await page.click('#btn-code-warning-go');
+    await expect(page.locator('#preflight-rows')).toContainText(/Starts in [12] min/);
+    await page.click('#btn-preflight-cancel');
+
+    await openLink(page, await several([JSON.stringify(body)]), 'whole');
+    await expect(page.locator('#whole-list')).toContainText(first);
+});
+
+test('Go Live opens 20 minutes before that first step', async ({ page }) => {
+    await openLink(page, unsigned(earlyEvent([19 * 60])));
+    await page.click('#btn-go-live');
+    await expect(page.locator('#preflight-overlay')).toBeVisible();
+    await openLink(page, unsigned(earlyEvent([25 * 60])));
+    await page.click('#btn-go-live');
+    await expect(page.locator('#preview-banner')).toContainText('Live opens at');
+    await expect(page.locator('#preflight-overlay')).toBeHidden();
+});
+
+test('an event that begins at its start time reads as before', async ({ page }) => {
+    await openLink(page, unsigned());
+    await expect(page.locator('#preview-actions .action-time')).toHaveText(['30s', '1:00']);
+    await expect(page.locator('#preview-summary')).toHaveText(/ by this phone's clock\.$/);
+});

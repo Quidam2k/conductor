@@ -361,11 +361,17 @@ function humanizeMinutes(mins) {
     return mm ? h + ' hr ' + mm + ' min' : h + ' hr';
 }
 
-// Event start rendered in the DEVICE's own zone (+ tz abbreviation) so a
+/** When the event really begins: at its start time, or with a step before that. */
+function beginsAtMs(evt) {
+    return evt.timeline.reduce((first, a) => Math.min(first, a.timeMs ?? new Date(a.time).getTime()),
+        new Date(evt.startTime).getTime());
+}
+
+// When the event begins, in the DEVICE's own zone (+ tz abbreviation) so a
 // wrong-zone or wrong-day event is caught by eye. Times are stored absolute
 // (UTC), so this is always the true local moment regardless of evt.timezone.
 function formatLocalStart(evt) {
-    const startMs = new Date(evt.startTime).getTime();
+    const startMs = beginsAtMs(evt);
     const deltaMin = (startMs - Date.now()) / 60000;
     const timeStr = new Date(startMs).toLocaleString('en-US', {
         weekday: 'short', month: 'short', day: 'numeric',

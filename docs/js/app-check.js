@@ -373,7 +373,7 @@ let _warningTimer = null;
 /** "Starts in 4 min 12 s (Thu, Dec 24, 4:00 PM PST)", by this phone's clock. */
 function startsText(evt) {
     const { timeStr } = formatLocalStart(evt);
-    const sec = Math.round((new Date(evt.startTime).getTime() - Date.now()) / 1000);
+    const sec = Math.round((beginsAtMs(evt) - Date.now()) / 1000);
     if (sec <= 0) return 'Started ' + humanizeMinutes(-sec / 60) + ' ago (' + timeStr + ')';
     const left = sec < 3600 ? (sec >= 60 ? Math.floor(sec / 60) + ' min ' : '') + sec % 60 + ' s' : humanizeMinutes(sec / 60);
     return 'Starts in ' + left + ' (' + timeStr + ')';
@@ -480,8 +480,15 @@ function linesOfStep(says, time) {
     return lines;
 }
 
-/** Offset from the start, as shown in the step list. */
+/** "2 min", "1 hr 5 min 10 s". */
+function spanText(sec) {
+    const parts = [[Math.floor(sec / 3600), 'hr'], [Math.floor(sec / 60) % 60, 'min'], [sec % 60, 's']];
+    return parts.filter(([n]) => n).map(([n, unit]) => n.toLocaleString('en-US') + ' ' + unit).join(' ');
+}
+
+/** Offset from the start time, as shown in the step list. */
 function stepTime(sec) {
+    if (sec < 0) return spanText(-sec) + ' before the start';
     const mins = Math.floor(sec / 60);
     return mins > 0 ? mins + ':' + String(sec % 60).padStart(2, '0') : sec % 60 + 's';
 }
@@ -500,8 +507,10 @@ function summaryText(evt, steps) {
     const parts = [countOf(steps.length, 'step'), countOf(spoken, 'spoken line')];
     if (recordings.size) parts.push(countOf(recordings.size, 'recording'));
     if (maps) parts.push(countOf(maps, 'map link'));
+    const early = Math.round((new Date(evt.startTime).getTime() - beginsAtMs(evt)) / 1000);
     return 'Conductor script: ' + parts.join(', ') + '. ' + (evt.repeatUntil || evt.repeatCount ? 'It repeats. ' : '')
-        + 'It starts ' + formatLocalStart(evt).timeStr + ' by this phone\'s clock.';
+        + 'It starts ' + formatLocalStart(evt).timeStr + ' by this phone\'s clock'
+        + (early > 0 ? ', ' + spanText(early) + ' before the start time given above.' : '.');
 }
 
 /** Draw the step list with the words under each step. */
