@@ -1,5 +1,5 @@
 const { test, expect } = require('@playwright/test');
-const { encode, soon, sign, unsigned, several, quiet, onScreen, openLink, hasStatus, join, newSigner } = require('./fixtures/check-helpers');
+const { app, soon, sign, unsigned, several, quiet, onScreen, openLink, hasStatus, join, newSigner } = require('./fixtures/check-helpers');
 
 // What a phone says about a code before anything plays: names that pose as a
 // badge, starts that are not the first thing to happen, and codes that arrive
@@ -112,4 +112,119 @@ test('an event that begins at its start time reads as before', async ({ page }) 
     await openLink(page, unsigned());
     await expect(page.locator('#preview-actions .action-time')).toHaveText(['30s', '1:00']);
     await expect(page.locator('#preview-summary')).toHaveText(/ by this phone's clock\.$/);
+});
+
+// ─── Codes that arrive while another is being opened ────────────────────────
+
+const PW = 'swordfish';
+const locked = (title) => app('encodeTextEncrypted')(JSON.stringify(soon({ title })), PW);
+const title = (page) => page.locator('#preview-title');
+const prompt = (page) => page.locator('#password-overlay');
+
+/** Hold every unlock until `release` is called; count them. */
+async function holdUnlocks(page) {
+    await page.evaluate(() => {
+        const real = decodeEventEncrypted;
+        const gate = new Promise(open => { window.__release = open; });
+        window.__unlocks = 0;
+        decodeEventEncrypted = async (...a) => { window.__unlocks++; await gate; return real(...a); };
+    });
+    return () => page.evaluate(async () => { window.__release(); await new Promise(r => setTimeout(r, 1500)); });
+}
+
+async function start(page) {
+    await page.goto('/');
+    await onScreen(page, 'input');
+}
+
+test('a cancelled unlock stays cancelled, whatever is opened next', async ({ page }) => {
+    await start(page);
+    const release = await holdUnlocks(page);
+    await openHash(page, await locked('Locked one'));
+    await page.fill('#pwd-input', PW);
+    await page.press('#pwd-input', 'Enter');
+    await page.press('#pwd-input', 'Enter'); // one unlock, not two
+    await expect(page.locator('#pwd-error')).toHaveText('Decrypting...');
+    await page.click('#btn-pwd-cancel');
+    await expect(prompt(page)).toBeHidden();
+    await openHash(page, unsigned(soon({ title: 'Open one' })));
+    await expect(title(page)).toHaveText('Open one');
+    await release();
+    await expect(title(page)).toHaveText('Open one');
+    expect(await page.evaluate(() => window.__unlocks)).toBe(1);
+});
+
+test('two locked links in a row: the newer one opens, never the older', async ({ page }) => {
+    const [older, newer] = [await locked('Older copy'), await locked('Newer copy')];
+    for (let i = 0; i < 4; i++) {
+        await start(page);
+        await openHash(page, older);
+        await expect(prompt(page)).toBeVisible();
+        if (i % 2) { // the older one is already unlocking
+            await page.fill('#pwd-input', PW);
+            await page.evaluate(() => $('btn-pwd-unlock').click());
+        }
+        await openHash(page, newer);
+        await expect(page.locator('#pwd-error')).toHaveText('');
+        await expect(page.locator('#pwd-input')).toHaveValue('');
+        await page.fill('#pwd-input', PW);
+        await page.click('#btn-pwd-unlock');
+        await onScreen(page, 'preview');
+        await page.waitForTimeout(700);
+        await expect(title(page)).toHaveText('Newer copy');
+        await expect(prompt(page)).toBeHidden();
+    }
+});
+
+test('any other code, also a broken one, takes the password question down', async ({ page }) => {
+    await start(page);
+    const code = await locked('Locked one');
+    await openHash(page, code);
+    await expect(prompt(page)).toBeVisible();
+    await openHash(page, unsigned(soon({ title: 'Open one' })));
+    await expect(prompt(page)).toBeHidden();
+    await expect(title(page)).toHaveText('Open one');
+
+    await openHash(page, code);
+    await expect(prompt(page)).toBeVisible();
+    await openHash(page, 'v1_broken');
+    await expect(prompt(page)).toBeHidden();
+    await expect(page.locator('#input-error')).toContainText('Could not read this event code');
+
+    // A wrong password still asks again
+    await openHash(page, code);
+    await page.fill('#pwd-input', 'not it');
+    await page.click('#btn-pwd-unlock');
+    await expect(page.locator('#pwd-error')).toContainText('Wrong password');
+    await page.fill('#pwd-input', PW);
+    await page.click('#btn-pwd-unlock');
+    await expect(title(page)).toHaveText('Locked one');
+});
+
+test('"switch to this badge" closes when another whole event is opened', async ({ page }) => {
+    const [mine, second, third] = [await newSigner(), await newSigner(), await newSigner()];
+    const whole = async (who) => several([(await sign(who)).text, (await sign(who, { s: 'other234' })).text]);
+    await join(page, (await sign(mine)).code);
+    await openLink(page, await whole(second), 'whole');
+    await page.locator('#whole-status').getByRole('button', { name: 'I joined the wrong one' }).click();
+    await expect(page.locator('#app-confirm')).toBeVisible();
+    await openHash(page, await whole(third));
+    await expect(page.locator('#app-confirm')).toBeHidden();
+    expect(await page.evaluate(() => joined.list().map(e => e.key))).toEqual([mine.key]);
+});
+
+test('the voice pack hint of one event never lands on the next', async ({ page }) => {
+    await start(page);
+    await page.evaluate(() => {
+        const gate = new Promise(open => { window.__release = open; });
+        const real = packManager.hasPack;
+        packManager.hasPack = async (id) => { await gate; return real(id); };
+    });
+    const at = soon().timeline[0].time;
+    await openHash(page, unsigned(soon({ title: 'With a pack', timeline: [{ time: at, action: 'Wave', pack: 'some-pack', cue: 'wave' }] })));
+    await expect(title(page)).toHaveText('With a pack');
+    await openHash(page, unsigned(soon({ title: 'Without' })));
+    await expect(title(page)).toHaveText('Without');
+    await page.evaluate(async () => { window.__release(); await new Promise(r => setTimeout(r, 500)); });
+    await expect(page.locator('#preview-pack-hint')).toBeHidden();
 });

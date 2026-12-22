@@ -175,6 +175,7 @@ async function renderPackHint(evt) {
 
     // Check if any installed pack has a URL matching a missing ID
     const allPacks = await packManager.listPacks();
+    if (state.event !== evt) return; // another event was opened during the waits
     const urlMap = new Map();
     for (const m of allPacks) {
         if (m.url) urlMap.set(m.id, m.url);

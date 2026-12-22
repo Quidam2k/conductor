@@ -14,13 +14,18 @@
  *     several scripts that it was picked from
  */
 function adoptCode(opened, { lockedCode = null, whole = null } = {}) {
-    // A question still open was about the event before this one
-    dismissConfirm();
-    answerCodeWarning(false);
+    endQuestions();
     state.event = embeddedEventToEvent(opened.event);
     // Text-format warnings, for the preview notice (never shared or saved)
     if (opened.event.parseWarnings) state.event.parseWarnings = opened.event.parseWarnings;
     state.codeSource = { event: state.event, opened, lockedCode, whole };
+}
+
+/** Another code is here: whatever is still being asked was about the one before. */
+function endQuestions() {
+    dismissConfirm();
+    answerCodeWarning(false);
+    endPasswordPrompt();
 }
 
 /**
@@ -76,6 +81,7 @@ async function showDecoded(embedded, { lockedCode = null, reloadAs = null } = {}
     eventKeys.noteSeen(opened).catch(() => {}); // no storage: there are no keys either
     if (turn !== openTurn || gen !== enterGen) return false;
 
+    endQuestions();
     if (opened.kind === 'several') {
         if (reloadAs) persistLoadedCode(reloadAs);
         else clearLoadedCode();
