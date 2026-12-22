@@ -136,6 +136,19 @@ for (const [answer, button, level] of [['Use it', '#app-confirm-yes', 40], ['Thr
     });
 }
 
+test('going back while being asked about a take does not go on to the review', async ({ page }) => {
+    await installTakes(page);
+    await eventWithSteps(page, 'Takes', ['Bow']);
+    await openRow(page, 0);
+    await offerTake(page, 0, 40);
+    await page.click('#btn-ed-next2');
+    await expect(page.locator('#app-confirm')).toBeVisible();
+    await page.goBack();
+    await expect(page.locator('#app-confirm')).toBeHidden();
+    await page.waitForTimeout(300);
+    await expect(page.locator('#screen-editor-info')).toHaveClass(/active/);
+});
+
 test('a double tap on "Use & Next" moves one cue on, and closing keeps the takes', async ({ page }) => {
     await installTakes(page);
     await eventWithSteps(page, 'Takes', ['One', 'Two', 'Three']);

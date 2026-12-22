@@ -742,7 +742,8 @@ function saveStepForm(editForm = openStepForm(), index = state.editor.editingInd
 /**
  * Before anything redraws or leaves the list: save the open form as if Save was
  * pressed. A take nobody has pressed "Use" on would be lost, so ask about it.
- * @returns {Promise<boolean>} false when the person has to look at the form first
+ * @returns {Promise<boolean>} false when the person has to look at the form
+ *     first, or went to another screen while being asked
  */
 async function keepOpenStep(editForm = openStepForm(), index = state.editor.editingIndex) {
     await _takeBeingStored;
@@ -754,7 +755,7 @@ async function keepOpenStep(editForm = openStepForm(), index = state.editor.edit
             updateRecordingSectionState(section, 'idle');
         }
     }
-    if (!saveStepForm(editForm, index)) return false;
+    if (state.mode !== 'editor-timeline' || !saveStepForm(editForm, index)) return false;
     state.editor.editingIndex = -1;
     return true;
 }
