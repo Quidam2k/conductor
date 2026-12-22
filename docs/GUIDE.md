@@ -246,7 +246,7 @@ For the demo events, the preview screen may also offer an **Install voices** but
 ### What to Expect
 
 After a successful import, you'll see:
-- The pack name and description
+- The pack name
 - How many audio cues it contains
 - If it includes any bundled events (demo scripts)
 - A validation report showing which cues are covered
@@ -488,7 +488,7 @@ Zip it up and import it. Then, on the step that should use it, pick this pack an
 | `voices/` | Action cues — the main spoken prompts — plus the `prep-lead` clip |
 | `events/` | Bundled event scripts (JSON format) |
 
-These are conventions, not requirements. The app finds files by the `file` path in each cue entry, so you could put everything in one folder if you wanted. But following the convention makes packs easier to understand and share.
+These are conventions, not requirements. The app finds each cue's file by the path listed for it under `cues`, so you could put everything in one folder if you wanted. But following the convention makes packs easier to understand and share.
 
 ### Recording Tips
 
@@ -528,7 +528,7 @@ When someone imports your pack, the app validates that your audio cues cover all
 
 When you import a pack, the app checks:
 - Is the manifest valid JSON with required fields?
-- Do all cue `file` paths point to actual files in the zip?
+- Does every path under `cues` point to a file in the zip?
 - For bundled events: are all action cues covered by audio files?
 
 If something's missing, you'll see a warning with details about what's not covered. The event will still work — uncovered cues are just read by the robot voice.
