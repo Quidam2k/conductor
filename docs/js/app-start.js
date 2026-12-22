@@ -364,9 +364,13 @@ function drawShareQR(canvas, text) {
     if (bytes > MAX_QR_BYTES) return false;
     const modules = 21 + 4 * QR_M_BYTES.findIndex(max => bytes <= max);
     const dpr = window.devicePixelRatio || 1;
-    let cell = Math.max(1, Math.floor(280 * dpr / modules));
+    // The text size setting zooms the page: the padding beside the code grows
+    // with it, and so would the code's own CSS size
+    const zoom = parseFloat(getComputedStyle(document.documentElement).zoom) || 1;
+    const room = window.innerWidth - 32 * zoom;
+    let cell = Math.max(1, Math.floor(Math.min(280, room) * dpr / modules));
     // One screen pixel per module is too small to film; use two if they fit
-    if (cell * modules / dpr < 260 && (cell + 1) * modules / dpr <= window.innerWidth - 32) cell++;
+    if (cell * modules / dpr < 260 && (cell + 1) * modules / dpr <= room) cell++;
     QrCreator.render({
         text,
         radius: 0.4,
@@ -375,7 +379,7 @@ function drawShareQR(canvas, text) {
         background: '#1a1a2e',
         size: cell * modules,
     }, canvas);
-    canvas.style.width = canvas.style.height = (cell * modules / dpr) + 'px';
+    canvas.style.width = canvas.style.height = (cell * modules / dpr / zoom) + 'px';
     return true;
 }
 
