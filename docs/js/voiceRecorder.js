@@ -13,17 +13,22 @@
 /** @type {function(): AudioContext|null} */
 let _audioContextProvider = null;
 
-/** @type {MediaRecorder|null} */
-let _currentRecorder = null;
+/**
+ * The take in progress. Its recorder events only ever touch their own take, so
+ * a late event from an abandoned one cannot reach the next.
+ * @type {{recorder: MediaRecorder, stream: MediaStream, chunks: Blob[],
+ *         result: ({blob: Blob}|{error: Error}|null), waiter: (function()|null)}|null}
+ */
+let _take = null;
 
-/** @type {MediaStream|null} */
-let _currentStream = null;
-
-/** @type {Blob[]|null} Chunks collected during recording */
-let _recordingChunks = null;
+/** Bumped by start, stop and cancel; a start that is no longer current gives up. */
+let _startGen = 0;
 
 /** @type {string} 'idle' | 'recording' | 'stopping' */
 let _state = 'idle';
+
+/** How long stop() waits for a recorder that stopped without saying so. */
+const SILENT_STOP_WAIT_MS = 1000;
 
 // ─── Public API ──────────────────────────────────────────────────────────
 
@@ -59,6 +64,26 @@ function createVoiceRecorder() {
     };
 }
 
+/** Release the microphone behind a stream. */
+function _stopTracks(stream) {
+    for (const track of stream.getTracks()) {
+        try { track.stop(); } catch (e) { /* ignore */ }
+    }
+}
+
+/** The error for a take that was cancelled or replaced. Callers ignore it. */
+function _abortError() {
+    return new DOMException('Recording cancelled', 'AbortError');
+}
+
+/** Record how a take ended, release its mic, and wake a waiting stop(). */
+function _finishTake(take, result) {
+    if (take.result) return;
+    take.result = result;
+    _stopTracks(take.stream);
+    if (take.waiter) take.waiter();
+}
+
 /**
  * Force the recorder back to a clean idle state, tearing down any dangling
  * MediaRecorder / mic stream. Used to recover when a previous session was left
@@ -67,59 +92,56 @@ function createVoiceRecorder() {
  * can be active at a time, so this is always safe to call before a new start.
  */
 function _forceResetRecorder() {
-    try {
-        if (_currentRecorder && _currentRecorder.state !== 'inactive') {
-            _currentRecorder.stop();
-        }
-    } catch (e) { /* recorder already torn down — ignore */ }
-    if (_currentStream) {
-        for (const track of _currentStream.getTracks()) {
-            try { track.stop(); } catch (e) { /* ignore */ }
-        }
-    }
-    _currentRecorder = null;
-    _currentStream = null;
-    _recordingChunks = null;
+    const take = _take;
+    _take = null;
     _state = 'idle';
+    if (!take) return;
+    try {
+        if (take.recorder.state !== 'inactive') take.recorder.stop();
+    } catch (e) { /* recorder already torn down — ignore */ }
+    _finishTake(take, { error: _abortError() });
 }
 
 /**
  * Start recording from the user's microphone.
  * @returns {Promise<void>} Resolves when recording has begun.
- * @throws {Error} If mic access is denied or not available.
+ * @throws {Error} If mic access is denied or not available. An 'AbortError' means
+ *   stop(), cancel() or a newer start() arrived while access was still being
+ *   asked for; nothing is recording and there is nothing to report.
  */
 async function voiceRecorderStart() {
-    if (_state !== 'idle') {
-        // A prior session was left dangling (started-but-not-stopped, or a stop
-        // that never fired its onstop). Recover instead of permanently wedging
-        // the recorder — otherwise every future Record throws "state is <x>".
-        _forceResetRecorder();
-    }
+    // A prior session may be left dangling (started-but-not-stopped, or a stop
+    // that never fired its onstop). Recover instead of wedging the recorder.
+    _forceResetRecorder();
+    const gen = ++_startGen;
+    _state = 'recording';
 
+    let stream = null;
     try {
-        _state = 'recording';
-        _recordingChunks = [];
-
-        // Request microphone access
-        _currentStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        // Given up on while the permission prompt was open: hand the mic back.
+        if (gen !== _startGen) throw _abortError();
 
         // Create MediaRecorder with MIME type negotiation
-        const mimeType = negotiateMimeType();
-        _currentRecorder = new MediaRecorder(_currentStream, { mimeType });
+        const recorder = new MediaRecorder(stream, { mimeType: negotiateMimeType() });
+        const take = { recorder, stream, chunks: [], result: null, waiter: null };
 
-        // Collect chunks
-        _currentRecorder.ondataavailable = (e) => {
-            if (e.data.size > 0) {
-                _recordingChunks.push(e.data);
-            }
+        recorder.ondataavailable = (e) => {
+            if (e.data.size > 0) take.chunks.push(e.data);
         };
+        // Attached now, not in stop(): the browser can stop a recorder on its own.
+        recorder.onstop = () => {
+            _finishTake(take, { blob: new Blob(take.chunks, { type: recorder.mimeType }) });
+        };
+        recorder.onerror = (e) => _finishTake(take, { error: e.error });
 
-        _currentRecorder.start();
+        recorder.start();
+        _take = take;
     } catch (e) {
+        if (stream) _stopTracks(stream);
+        // A stale start must not reset the state a newer one now owns.
+        if (gen !== _startGen) throw _abortError();
         _state = 'idle';
-        _currentStream = null;
-        _currentRecorder = null;
-        _recordingChunks = null;
         throw e;
     }
 }
@@ -127,75 +149,57 @@ async function voiceRecorderStart() {
 /**
  * Stop recording and return the recorded Blob.
  * @returns {Promise<Blob>} The recorded audio as a Blob.
- * @throws {Error} If not currently recording.
+ * @throws {Error} If not currently recording. An 'AbortError' means recording had
+ *   not begun yet (permission still pending) or was cancelled; nothing to report.
  */
 async function voiceRecorderStop() {
     if (_state !== 'recording') {
         throw new Error('Cannot stop recording: not in recording state');
     }
 
+    _startGen++;
+    const take = _take;
+    if (!take) {
+        _state = 'idle';
+        throw _abortError();
+    }
     _state = 'stopping';
 
     return new Promise((resolve, reject) => {
-        if (!_currentRecorder) {
-            _state = 'idle';
-            reject(new Error('No active recorder'));
-            return;
+        let timer = null;
+        take.waiter = () => {
+            clearTimeout(timer);
+            take.waiter = null;
+            if (_take === take) {
+                _take = null;
+                _state = 'idle';
+            }
+            if (take.result.error) reject(take.result.error);
+            else resolve(take.result.blob);
+        };
+
+        if (take.result) {
+            take.waiter();
+        } else if (take.recorder.state !== 'inactive') {
+            take.recorder.stop();
+        } else {
+            // Already stopped by the browser; its stop event may still be queued.
+            timer = setTimeout(() => {
+                _finishTake(take, { blob: new Blob(take.chunks, { type: take.recorder.mimeType }) });
+            }, SILENT_STOP_WAIT_MS);
         }
-
-        _currentRecorder.onstop = () => {
-            _state = 'idle';
-            const blob = new Blob(_recordingChunks, { type: _currentRecorder.mimeType });
-
-            // Release mic tracks
-            if (_currentStream) {
-                for (const track of _currentStream.getTracks()) {
-                    track.stop();
-                }
-            }
-
-            _currentRecorder = null;
-            _currentStream = null;
-            _recordingChunks = null;
-
-            resolve(blob);
-        };
-
-        _currentRecorder.onerror = (e) => {
-            _state = 'idle';
-            if (_currentStream) {
-                for (const track of _currentStream.getTracks()) {
-                    track.stop();
-                }
-            }
-            _currentRecorder = null;
-            _currentStream = null;
-            _recordingChunks = null;
-            reject(e.error);
-        };
-
-        _currentRecorder.stop();
     });
 }
 
 /**
  * Cancel recording without saving.
- * Immediately stops and discards data.
+ * Immediately stops and discards data, including a start still waiting for
+ * microphone permission.
  * @returns {void}
  */
 function voiceRecorderCancel() {
-    if (_currentRecorder && _state !== 'idle') {
-        _currentRecorder.stop();
-    }
-    if (_currentStream) {
-        for (const track of _currentStream.getTracks()) {
-            track.stop();
-        }
-    }
-    _state = 'idle';
-    _currentRecorder = null;
-    _currentStream = null;
-    _recordingChunks = null;
+    _startGen++;
+    _forceResetRecorder();
 }
 
 /**
