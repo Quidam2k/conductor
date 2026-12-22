@@ -16,6 +16,10 @@
  *   The prefix names the PBKDF2 round count: v1e_ = 100,000 (links made by
  *   v75 and earlier), v1f_ = 600,000 (v76 on). The byte layout is the same.
  *   Builds before v76 cannot open v1f_.
+ *
+ * Signed scripts (eventSigning.js) are signed as an exact JSON text, so the
+ * text itself has to survive: every decode remembers it (originalText), and
+ * encodeText / encodeTextEncrypted send a text on without re-writing it.
  */
 
 // ─── Encode ─────────────────────────────────────────────────────────────────
@@ -36,6 +40,20 @@ function encodeEvent(event) {
  * @returns {string} Encoded string with "v1_" prefix
  */
 function encodeEmbeddedEvent(embedded) {
+    return encodeText(embeddedToText(embedded));
+}
+
+/**
+ * The JSON text of an Event as links carry it, not yet compressed.
+ * @param {Event} event
+ * @returns {string}
+ */
+function eventToText(event) {
+    return embeddedToText(eventToEmbeddedEvent(event));
+}
+
+/** The JSON text of an EmbeddedEvent, without empty and computed fields. */
+function embeddedToText(embedded) {
     // Strip null/undefined values to minimize JSON size
     const cleaned = stripNulls(embedded);
     // Also strip null fields and computed fields from each timeline action
@@ -46,12 +64,21 @@ function encodeEmbeddedEvent(embedded) {
             return stripped;
         });
     }
+    return JSON.stringify(cleaned);
+}
 
-    const jsonString = JSON.stringify(cleaned);
-    const jsonBytes = new TextEncoder().encode(jsonString);
-    const compressed = pako.gzip(jsonBytes);
-    const base64 = bytesToBase64(compressed);
-    return 'v1_' + toUrlSafeBase64(base64);
+/**
+ * Encode an exact JSON text. A signed script must go out through here (or
+ * encodeTextEncrypted): building it again from the event drops the signature.
+ * @param {string} jsonText
+ * @returns {string} Encoded string with "v1_" prefix
+ */
+function encodeText(jsonText) {
+    return 'v1_' + toUrlSafeBase64(bytesToBase64(gzipText(jsonText)));
+}
+
+function gzipText(jsonText) {
+    return pako.gzip(new TextEncoder().encode(jsonText));
 }
 
 // ─── Decode ─────────────────────────────────────────────────────────────────
@@ -77,12 +104,53 @@ function decodeEvent(encodedString) {
         const base64 = fromUrlSafeBase64(data);
         const compressed = base64ToBytes(base64);
         const decompressed = safeUngzip(compressed);
-        const jsonString = new TextDecoder().decode(decompressed);
-        const eventData = JSON.parse(jsonString);
-        return validateAndComplete(eventData);
+        return decodeText(new TextDecoder().decode(decompressed));
     } catch (e) {
         throw new Error('Failed to decode event: ' + e.message);
     }
+}
+
+/** Decoded event -> { text, severalScripts }. Beside the event, never a field
+ *  on it, so nothing that copies or re-encodes an event can pick it up. */
+const decodedFrom = new WeakMap();
+
+/**
+ * Read an event from its JSON text and remember that text (see originalText).
+ * @param {string} jsonText
+ * @returns {EmbeddedEvent} Validated event with defaults filled
+ * @throws {Error} If it is not JSON or required fields are missing
+ */
+function decodeText(jsonText) {
+    const eventData = JSON.parse(jsonText);
+    const embedded = validateAndComplete(eventData);
+    decodedFrom.set(embedded, {
+        text: jsonText,
+        severalScripts: Object.prototype.hasOwnProperty.call(eventData, 'scripts'),
+    });
+    return embedded;
+}
+
+/**
+ * The exact JSON text a decoded event was read from: what to check a signature
+ * on, and what to pass on. Only for the very object a decode returned; null
+ * for a copy, and for an event typed in the text format.
+ * @param {EmbeddedEvent} embedded
+ * @returns {string|null}
+ */
+function originalText(embedded) {
+    const from = decodedFrom.get(embedded);
+    return from ? from.text : null;
+}
+
+/**
+ * True when the code holds several scripts. The decoded event is then only the
+ * notice for older apps; openCode(originalText(embedded)) gives the scripts.
+ * @param {EmbeddedEvent} embedded
+ * @returns {boolean}
+ */
+function holdsSeveralScripts(embedded) {
+    const from = decodedFrom.get(embedded);
+    return !!from && from.severalScripts;
 }
 
 const MAX_EVENT_BYTES = 5 * 1024 * 1024;
@@ -148,28 +216,33 @@ async function deriveKey(password, salt, iterations) {
  * @returns {Promise<string>} Encoded string with "v1f_" prefix
  */
 async function encodeEventEncrypted(event, password) {
-    // Reuse existing encode pipeline up to compressed bytes
-    const embedded = eventToEmbeddedEvent(event);
-    const cleaned = stripNulls(embedded);
-    if (cleaned.timeline) {
-        cleaned.timeline = cleaned.timeline.map(a => {
-            const stripped = stripNulls(a);
-            delete stripped.timeMs;
-            return stripped;
-        });
-    }
-    const jsonString = JSON.stringify(cleaned);
-    const jsonBytes = new TextEncoder().encode(jsonString);
-    const compressed = pako.gzip(jsonBytes);
+    return encodeTextEncrypted(eventToText(event), password);
+}
 
-    // Encrypt
+/**
+ * Lock an exact JSON text with a password; a signed script stays signed inside.
+ * @param {string} jsonText
+ * @param {string} password
+ * @returns {Promise<string>} Encoded string with "v1f_" prefix
+ */
+async function encodeTextEncrypted(jsonText, password) {
+    return 'v1f_' + await lockBytes(gzipText(jsonText), password);
+}
+
+/**
+ * Encrypt bytes with a password at today's round count.
+ * @param {Uint8Array} bytes
+ * @param {string} password
+ * @returns {Promise<string>} base64url of salt(16) + iv(12) + ciphertext
+ */
+async function lockBytes(bytes, password) {
     const salt = crypto.getRandomValues(new Uint8Array(16));
     const iv = crypto.getRandomValues(new Uint8Array(12));
     const key = await deriveKey(password, salt, KDF_ROUNDS_V1F);
     const ciphertext = new Uint8Array(await crypto.subtle.encrypt(
         { name: 'AES-GCM', iv },
         key,
-        compressed
+        bytes
     ));
 
     // Concatenate: salt(16) + iv(12) + ciphertext
@@ -177,9 +250,33 @@ async function encodeEventEncrypted(event, password) {
     combined.set(salt, 0);
     combined.set(iv, 16);
     combined.set(ciphertext, 28);
+    return toUrlSafeBase64(bytesToBase64(combined));
+}
 
-    const base64 = bytesToBase64(combined);
-    return 'v1f_' + toUrlSafeBase64(base64);
+/**
+ * Undo lockBytes.
+ * @param {string} locked - base64url of salt + iv + ciphertext
+ * @param {string} password
+ * @param {number} rounds - KDF_ROUNDS_V1E or KDF_ROUNDS_V1F
+ * @returns {Promise<Uint8Array>}
+ * @throws {Error} 'Wrong password' on auth tag failure
+ */
+async function unlockBytes(locked, password, rounds) {
+    const combined = base64ToBytes(fromUrlSafeBase64(locked));
+    const salt = combined.slice(0, 16);
+    const iv = combined.slice(16, 28);
+    const ciphertext = combined.slice(28);
+
+    const key = await deriveKey(password, salt, rounds);
+    try {
+        return new Uint8Array(await crypto.subtle.decrypt(
+            { name: 'AES-GCM', iv },
+            key,
+            ciphertext
+        ));
+    } catch (e) {
+        throw new Error('Wrong password');
+    }
 }
 
 /**
@@ -199,30 +296,8 @@ async function decodeEventEncrypted(encoded, password) {
         data = data.substring(4);
     }
 
-    const base64 = fromUrlSafeBase64(data);
-    const combined = base64ToBytes(base64);
-
-    const salt = combined.slice(0, 16);
-    const iv = combined.slice(16, 28);
-    const ciphertext = combined.slice(28);
-
-    const key = await deriveKey(password, salt, rounds);
-
-    let decrypted;
-    try {
-        decrypted = new Uint8Array(await crypto.subtle.decrypt(
-            { name: 'AES-GCM', iv },
-            key,
-            ciphertext
-        ));
-    } catch (e) {
-        throw new Error('Wrong password');
-    }
-
-    const decompressed = safeUngzip(decrypted);
-    const jsonString = new TextDecoder().decode(decompressed);
-    const eventData = JSON.parse(jsonString);
-    return validateAndComplete(eventData);
+    const decrypted = await unlockBytes(data, password, rounds);
+    return decodeText(new TextDecoder().decode(safeUngzip(decrypted)));
 }
 
 // ─── Base64 URL-safe conversion ─────────────────────────────────────────────
@@ -969,8 +1044,10 @@ function parseEventInput(input) {
 
     // iOS treats copied text that starts "Title:" as a URL and percent-encodes
     // it ("Title:%20Foo%0AStart:%20..."). Real event text has line breaks, so a
-    // single line full of %0A / %20 is that mangling — undo it.
-    if (!/[\r\n]/.test(trimmed) && !trimmed.startsWith('v1') && /%(0A|0D|20)/i.test(trimmed)) {
+    // single line full of %0A / %20 is that mangling — undo it. JSON is left
+    // alone: mangled JSON would not start with "{", and a %20 inside it (a map
+    // link) is the organizer's own text, which a signature covers.
+    if (!/[\r\n]/.test(trimmed) && !trimmed.startsWith('v1') && !trimmed.startsWith('{') && /%(0A|0D|20)/i.test(trimmed)) {
         try { trimmed = decodeURIComponent(trimmed).trim(); } catch (e) { /* leave as is */ }
     }
 
@@ -988,15 +1065,14 @@ function parseEventInput(input) {
 
     // JSON format
     if (trimmed.startsWith('{')) {
-        let eventData;
         try {
-            eventData = JSON.parse(trimmed);
+            JSON.parse(trimmed);
         } catch (e) {
             throw new Error('Invalid JSON: ' + e.message);
         }
         // Outside the try: its own messages ("Action 2 has no valid time.")
         // name the problem and must not be relabelled as bad JSON.
-        return validateAndComplete(eventData);
+        return decodeText(trimmed);
     }
 
     // Text format. The warnings ride on the result for the preview only.
