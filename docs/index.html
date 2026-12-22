@@ -37,7 +37,7 @@
             /* ─── Text (warm white, not cold blue-white) ─── */
             --text: #e8e6e3;
             --text-secondary: rgba(232, 230, 227, 0.7);
-            --text-dim: rgba(232, 230, 227, 0.4);
+            --text-dim: rgba(232, 230, 227, 0.6);
 
             /* ─── Accent colors ─── */
             --accent-blue: #5ba3ff;
@@ -815,7 +815,7 @@
         .pack-url a { color: var(--accent-gold); text-decoration: underline; }
         .pack-copy-url {
             font-size: 14px; padding: 2px 8px; background: transparent;
-            color: var(--text-dim); border: 1px solid var(--text-dim);
+            color: var(--text-secondary); border: 1px solid var(--text-secondary);
             border-radius: 4px; cursor: pointer;
         }
         .pack-delete {
@@ -840,8 +840,8 @@
         .pack-rename {
             min-height: 34px; min-width: 34px; padding: 4px 10px;
             font-size: 16px; font-weight: 500;
-            background: transparent; color: var(--text-dim);
-            border: 1px solid var(--text-dim); border-radius: 6px;
+            background: transparent; color: var(--text-secondary);
+            border: 1px solid var(--text-secondary); border-radius: 6px;
             cursor: pointer; flex-shrink: 0;
         }
         .pack-rename:hover { color: var(--text); border-color: var(--text); }
@@ -1187,7 +1187,7 @@
             <div class="separator">already have an event?</div>
         </div>
 
-        <textarea id="input-paste" placeholder="Paste an event code or event text here..."></textarea>
+        <textarea id="input-paste" aria-label="Event code or event text" placeholder="Paste an event code or event text here..."></textarea>
         <div id="input-error" class="error-msg"></div>
         <button id="btn-load" class="btn-primary">Load Event</button>
         <button id="btn-scan-qr" class="btn-outline">Scan QR Code</button>
@@ -1411,26 +1411,26 @@
         <span class="badge badge-editor">Step 1 of 3</span>
     </div>
     <div class="content" role="main">
-        <label class="field-label">Event Title *</label>
+        <label class="field-label" for="ed-title">Event Title *</label>
         <input id="ed-title" class="field-input" type="text" placeholder="e.g. Flash Mob at Central Park" maxlength="80">
 
-        <label class="field-label">Description</label>
+        <label class="field-label" for="ed-description">Description</label>
         <textarea id="ed-description" class="field-textarea" placeholder="What is this event about?" maxlength="300"></textarea>
 
-        <label class="field-label">Start Date & Time *</label>
+        <label class="field-label" for="ed-datetime">Start Date & Time *</label>
         <input id="ed-datetime" class="field-input" type="datetime-local">
 
-        <label class="field-label">Timezone</label>
+        <label class="field-label" for="ed-timezone">Timezone</label>
         <select id="ed-timezone" class="field-select"></select>
 
-        <label class="field-label" title="Cue: a beep prompts a person to speak/act. Clip: the phone's speaker plays a recorded clip (no beep, no human).">Playback mode</label>
+        <label class="field-label" for="ed-default-mode" title="Cue: a beep prompts a person to speak/act. Clip: the phone's speaker plays a recorded clip (no beep, no human).">Playback mode</label>
         <select id="ed-default-mode" class="field-select">
             <option value="cue">Cue — beep prompts a person (default)</option>
             <option value="clip">Clip — speaker plays a recorded clip</option>
         </select>
         <div style="font-size:14px; color:var(--text-dim); margin-top:4px;">Sets the default for every step. You can override any single step in the timeline.</div>
 
-        <label class="field-label">Timeline window</label>
+        <label class="field-label" for="ed-time-window">Timeline window</label>
         <select id="ed-time-window" class="field-select">
             <option value="">Auto</option>
             <option value="15">15 seconds</option>
@@ -1450,7 +1450,7 @@
                 <label for="ed-repeat-mode-until" title="Everyone stops at the same wall-clock instant — a latecomer who joins mid-way still stops with the crowd.">until a set time</label>
             </div>
             <div id="ed-repeat-until-field" style="margin:6px 0 4px 24px;">
-                <input id="ed-repeat-until" class="field-input" type="datetime-local">
+                <input id="ed-repeat-until" aria-label="Repeat until" class="field-input" type="datetime-local">
             </div>
             <div class="ed-checkbox-row" style="margin-top:6px;">
                 <input type="radio" name="ed-repeat-mode" id="ed-repeat-mode-count" value="count">
@@ -1458,11 +1458,11 @@
             </div>
             <div id="ed-repeat-count-field" style="display:none; margin:6px 0 4px 24px;">
                 <div class="ed-offset-row">
-                    <input id="ed-repeat-count" class="field-input" type="number" min="2" max="1000" step="1" value="3" style="max-width:90px;">
+                    <input id="ed-repeat-count" aria-label="Number of times" class="field-input" type="number" min="2" max="1000" step="1" value="3" style="max-width:90px;">
                     <span>times (total)</span>
                 </div>
             </div>
-            <label class="field-label" style="margin-top:8px;">Rest between repeats</label>
+            <label class="field-label" for="ed-coda" style="margin-top:8px;">Rest between repeats</label>
             <div class="ed-offset-row">
                 <input id="ed-coda" class="field-input" type="number" min="0" max="600" value="4" style="max-width:90px;">
                 <span>sec</span>
@@ -1554,8 +1554,8 @@
                 <input type="checkbox" id="chk-encrypt"> Password protect
             </label>
             <div id="pwd-fields" class="pwd-fields" style="display:none;">
-                <input type="password" id="ed-pwd" placeholder="Password" autocomplete="new-password">
-                <input type="password" id="ed-pwd-confirm" placeholder="Confirm password" autocomplete="new-password">
+                <input type="password" id="ed-pwd" aria-label="New event password" placeholder="Password" autocomplete="new-password">
+                <input type="password" id="ed-pwd-confirm" aria-label="Confirm event password" placeholder="Confirm password" autocomplete="new-password">
                 <div id="ed-pwd-error" style="color:var(--accent-red); font-size:16px; min-height:16px;"></div>
                 <p style="font-size:16px; color:var(--text-secondary); margin-top:6px;">Participants need the latest Conductor to open a password link.</p>
             </div>
@@ -1647,7 +1647,7 @@
     </div>
     <div style="flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:16px; padding:24px;">
         <p style="font-size:16px; color:var(--text-secondary); text-align:center;">This event is password protected.</p>
-        <input type="password" id="pwd-input" placeholder="Enter password" autocomplete="off"
+        <input type="password" id="pwd-input" aria-label="Event password" placeholder="Enter password" autocomplete="off"
                style="width:100%; max-width:300px; padding:12px 14px; font-size:16px; background:var(--bg-input); color:var(--text); border:1px solid var(--border-medium); border-radius:var(--radius-sm); outline:none;">
         <div id="pwd-error" style="color:var(--accent-red); font-size:16px; min-height:20px; text-align:center;"></div>
         <div style="display:flex; gap:10px; width:100%; max-width:300px;">
@@ -4760,14 +4760,14 @@ function createActionEditForm(action, index) {
     form.innerHTML = `
         <label class="field-label" style="margin-top:8px;">Offset from start</label>
         <div class="ed-offset-row">
-            <input type="number" class="ed-offset-min" value="${mins}" min="0" max="999" placeholder="0">
+            <input type="number" class="ed-offset-min" aria-label="Offset minutes" value="${mins}" min="0" max="999" placeholder="0">
             <span>min</span>
-            <input type="number" class="ed-offset-sec" value="${secs}" min="0" max="59" placeholder="0">
+            <input type="number" class="ed-offset-sec" aria-label="Offset seconds" value="${secs}" min="0" max="59" placeholder="0">
             <span>sec</span>
         </div>
 
         <label class="field-label">Action text *</label>
-        <input type="text" class="field-input ed-action-text" list="ed-action-text-options" value="${escapeHtml(action.action)}" placeholder="e.g. Wave left" maxlength="80">
+        <input type="text" class="field-input ed-action-text" aria-label="Action text" list="ed-action-text-options" value="${escapeHtml(action.action)}" placeholder="e.g. Wave left" maxlength="80">
 
         <label class="field-label">Style</label>
         <div class="ed-toggle-group ed-style-group">
@@ -4799,14 +4799,14 @@ function createActionEditForm(action, index) {
 
         <label class="field-label">Resource Pack</label>
         <div style="font-size:14px; color:var(--text-dim); margin:2px 0 4px;">Pick <strong>My Voice</strong> to record your own cues now, or a pre-made pack for ready audio.</div>
-        <select class="field-select ed-pack-select">
+        <select class="field-select ed-pack-select" aria-label="Resource pack">
             <option value="">None (TTS only)</option>
         </select>
         <div class="ed-tts-hint" style="font-size:14px; color:var(--text-dim); margin-top:4px;">With TTS only, the action text above is spoken aloud.</div>
-        <select class="field-select ed-cue-select" style="display:none; margin-top:6px;">
+        <select class="field-select ed-cue-select" aria-label="Cue" style="display:none; margin-top:6px;">
             <option value="">Select a cue...</option>
         </select>
-        <input type="text" class="field-input ed-fallback-text" placeholder="TTS fallback text" style="display:none; margin-top:6px;" value="${escapeHtml(action.fallbackText || action.action)}" maxlength="80">
+        <input type="text" class="field-input ed-fallback-text" aria-label="TTS fallback text" placeholder="TTS fallback text" style="display:none; margin-top:6px;" value="${escapeHtml(action.fallbackText || action.action)}" maxlength="80">
 
         ${recordingBlockHtml(index, 'main', action)}
 
