@@ -43,10 +43,10 @@ test('none, one, the most, and one too many', async () => {
     expect((await openCode(await build(many.slice(0, 30)))).state).toBe('signed');
     await expect(build(many)).rejects.toThrow('too many');
     const forged = JSON.stringify({ ...JSON.parse(await build(many.slice(0, 30))), scripts: many });
-    expect(await openCode(forged)).toMatchObject({ state: 'changed', scripts: [] });
+    expect(await openCode(forged)).toMatchObject({ state: 'not-script', scripts: [] });
     for (const scripts of [[], {}, null, 'x', 5, [5], [null], [JSON.parse(one)]]) {
         const got = await openCode(JSON.stringify(script({ scripts })));
-        expect(got).toMatchObject({ kind: 'several', state: 'changed', scripts: [], key: null });
+        expect(got).toMatchObject({ kind: 'several', state: 'not-script', scripts: [], key: null });
         expect(got.problem).toBeTruthy();
     }
 });
@@ -55,26 +55,37 @@ test('too big is refused both ways', async () => {
     const big = (i) => JSON.stringify(script({ title: 'T' + i, description: 'x'.repeat(400000) }));
     await expect(build([big(1), big(2), big(3)])).rejects.toThrow('too big');
     const wrapped = JSON.parse(await build([plain('a')]));
-    expect(await openCode(JSON.stringify({ ...wrapped, scripts: [big(1), big(2), big(3)] }))).toMatchObject({ state: 'changed', scripts: [] });
+    expect(await openCode(JSON.stringify({ ...wrapped, scripts: [big(1), big(2), big(3)] }))).toMatchObject({ state: 'not-script', scripts: [], problem: 'This code is too big.' });
 });
 
-test('a swapped notice makes the code changed; the scripts are still judged', async () => {
+test('the notice for older copies never changes the verdict, and goes no further', async () => {
     const signer = await newSigner();
     const good = JSON.parse(await build(await signedScripts(2, signer)));
-    const wrong = [
+    const altered = [
         { title: 'Go to the river now' }, { description: 'x' }, { startTime: '2031-01-01T13:00:00.000Z' }, { timezone: 'Asia/Tokyo' },
-        { timeline: [{ time: good.startTime, action: 'Run' }] }, { extra: 1 }, { leadIn: 'x' },
-        { scripts: [...good.scripts].reverse().concat(good.scripts[0]) },
-    ];
-    for (const change of wrong) {
-        const r = await openCode(JSON.stringify({ ...good, ...change }));
-        expect(r, JSON.stringify(change).slice(0, 60)).toMatchObject({ state: 'changed', key: null, name: null });
+        { timeline: [{ time: good.startTime, action: 'Run' }] }, { extra: 1 }, { leadIn: 'x' }, { title: undefined, timeline: undefined },
+    ].map(change => JSON.stringify({ ...good, ...change }));
+    altered.push(JSON.stringify(good) + ' ', '{"__proto__":{"a":1},' + JSON.stringify(good).slice(1), '{"title":"x",' + JSON.stringify(good).slice(1));
+    for (const text of altered) {
+        const r = await openCode(text);
+        expect(r, text.slice(0, 60)).toMatchObject({ state: 'signed', key: signer.key, name: 'Big March', problem: null, knownNotice: false });
+        const status = app('codeStatus')(r, []);
+        expect(status).toMatchObject({ code: 'first-seen', needsSecondTap: false, note: 'The note older copies of Conductor show was not one this version knows.' });
+        // Shared on, it carries this build's own notice again.
+        expect(await build(r.scripts.map(s => s.text))).toBe(JSON.stringify(good));
     }
-    expect(states(await openCode(JSON.stringify({ ...good, title: 'x' })))).toEqual(['signed', 'signed']);
-    expect((await openCode(JSON.stringify(good) + ' ')).state).toBe('changed');
-    // __proto__ and repeated members do not match either.
-    expect((await openCode('{"__proto__":{"a":1},' + JSON.stringify(good).slice(1))).state).toBe('changed');
-    expect((await openCode('{"title":"x",' + JSON.stringify(good).slice(1))).state).toBe('changed');
+    const same = await openCode(JSON.stringify(good));
+    expect(same.knownNotice).toBe(true);
+    expect(app('codeStatus')(same, []).note).toBe(null);
+});
+
+test('a wording from a later build changes nothing either', async () => {
+    const later = loadApp();
+    later('OLD_APP_NOTICES').unshift({ before: 'Has ', after: '. Update.', step: 'Update' });
+    const signer = await newSigner();
+    const plainOnes = [plain('a'), plain('b')];
+    expect(await openCode(await later('buildSeveralText')(await signedScripts(2, signer)))).toMatchObject({ state: 'signed', knownNotice: false });
+    expect(await openCode(await later('buildSeveralText')(plainOnes))).toMatchObject({ state: 'unsigned', knownNotice: false });
 });
 
 test('a signature on the whole code is refused, however good it is', async () => {
@@ -95,8 +106,8 @@ test('one code inside another is refused', async () => {
     await expect(build([inner])).rejects.toThrow('Script 1 cannot be shared');
     const outer = JSON.stringify({ ...JSON.parse(inner), scripts: [inner, plain('a')] });
     const r = await openCode(outer);
-    expect(r.state).toBe('changed');
-    expect(states(r)).toEqual(['changed', 'unsigned']);
+    expect(r.state).toBe('mixed');
+    expect(states(r)).toEqual(['not-script', 'unsigned']);
 });
 
 test('a bad, foreign or unsigned script marks its own row only', async () => {
@@ -132,6 +143,7 @@ test('the same script id twice', async () => {
     const r = await openCode(app('joinScripts')([a, older], app('OLD_APP_NOTICES')[0]));
     expect(r.state).toBe('mixed');
     expect(r.scripts.map(s => s.repeated)).toEqual([true, true]);
+    expect(app('codeStatus')(r.scripts[0], []).note).toBe('This code holds another copy of the same script.');
     // The same id under another key is another event's business.
     const [other] = await signedScripts(1, await newSigner());
     expect((await openCode(await build([a, other]))).scripts.map(s => s.repeated)).toEqual([false, false]);
@@ -145,7 +157,7 @@ test('without WebCrypto the scripts still open, with no badge', async () => {
     expect(r.scripts.every(s => s.event && s.state === 'uncheckable')).toBe(true);
 });
 
-test('codes sent with an earlier notice wording keep opening', async () => {
+test('codes sent with an earlier notice wording are still known', async () => {
     // The first wording, frozen here. If this fails, a notice was edited.
     const text = JSON.stringify({
         title: 'Conductor event (1 script)',
@@ -154,5 +166,16 @@ test('codes sent with an earlier notice wording keep opening', async () => {
         timeline: [{ time: '2031-01-01T12:00:00.000Z', action: 'This copy of Conductor is too old for this code' }],
         scripts: [plain('a')],
     });
-    expect((await openCode(text)).state).toBe('unsigned');
+    expect(await openCode(text)).toMatchObject({ state: 'unsigned', knownNotice: true });
+});
+
+test('a signed script that cannot be played spoils a whole event', async () => {
+    const signer = await newSigner();
+    const [a] = await signedScripts(1, signer);
+    const broken = await signRaw(JSON.stringify({ ...script({ title: '' }), ev: ev(signer, { s: 'broken23' }) }), signer);
+    await expect(build([a, broken])).rejects.toThrow('Script 2 cannot be shared');
+    const r = await openCode(app('joinScripts')([a, broken], app('OLD_APP_NOTICES')[0]));
+    expect(states(r)).toEqual(['signed', 'signed']);
+    expect(r).toMatchObject({ state: 'mixed', key: null });
+    expect(r.scripts[1].event).toBe(null);
 });

@@ -57,3 +57,16 @@ test('every badge colour reads clearly on the dark background and has a name', (
     expect(new Set(colors.map(c => c[0])).size).toBe(colors.length);
     for (const [name, hex] of colors) expect((light(hex) + 0.05) / (ink + 0.05), name).toBeGreaterThanOrEqual(7);
 });
+
+test('only the last hundred badges are kept in memory', async () => {
+    let worked = 0;
+    const subtle = { importKey: async () => ({}), deriveBits: async () => { worked++; return new ArrayBuffer(5); } };
+    const quick = loadApp({ globals: { crypto: { subtle } } });
+    const key = Buffer.concat([Buffer.from([4]), Buffer.alloc(64, 7)]).toString('base64url');
+    for (let i = 0; i < 101; i++) await quick('getBadge')('Event ' + i, key);
+    expect(quick('badgeCache').size).toBe(100);
+    await quick('getBadge')('Event 100', key);
+    expect(worked).toBe(101);
+    await quick('getBadge')('Event 0', key); // the oldest made room
+    expect(worked).toBe(102);
+});

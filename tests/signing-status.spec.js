@@ -69,11 +69,15 @@ test('uncheckable, whole events, and nonsense', async () => {
     expect(codeStatus(cant, joined.list(BEFORE))).toMatchObject({ code: 'uncheckable', needsSecondTap: true });
 
     const several = await openCode(await app('buildSeveralText')([signed.text, (await make(mine, { s: 'other234' })).text]));
-    expect(codeStatus(several, [])).toMatchObject({ code: 'first-seen', facts: { key: mine.key, name: 'Big March', signedAt: null } });
+    expect(codeStatus(several, [])).toMatchObject({ code: 'first-seen', facts: { key: mine.key, name: 'Big March', signedAt: null, scriptIndex: null } });
     expect(codeStatus(several, joined.list(BEFORE)).code).toBe('same-event');
     const mixed = await openCode(await app('buildSeveralText')([signed.text, JSON.stringify(script())]));
     expect(codeStatus(mixed, [])).toMatchObject({ code: 'mixed', needsSecondTap: true, facts: { key: null } });
-    for (const odd of [null, undefined, {}, { state: 'great' }, { state: 'toString' }]) expect(codeStatus(odd, null)).toMatchObject({ code: 'changed', needsSecondTap: true });
+    for (const odd of [null, undefined, {}, { state: 'great' }, { state: 'toString' }]) expect(codeStatus(odd, null)).toMatchObject({ code: 'not-script', needsSecondTap: true });
+    // Nothing that was never signed is said to have a bad signature.
+    for (const t of ['hello', '{}', '[]', JSON.stringify(script({ scripts: [] })), JSON.stringify(script({ timeline: [] }))]) {
+        expect(codeStatus(await openCode(t), []), t).toMatchObject({ code: 'not-script', line: 'This is not a script this app can play.' });
+    }
 });
 
 test('the sentences promise nothing and quote nothing', async () => {
@@ -81,6 +85,7 @@ test('the sentences promise nothing and quote nothing', async () => {
         expect(s.line + ' ' + s.detail, code).not.toMatch(/\b(safe|trust\w*|verif\w*|official|genuine|authentic)\b/i);
         expect(s.line, code).toMatch(/\.$/);
         expect(typeof s.secondTap).toBe('boolean');
+        if (s.several) expect(s.several).toMatch(/^At least one script here .*\.$/);
     }
     expect(CODE_STATUS['unsigned-first'].detail).not.toMatch(/not their code/i);
     const signer = await newSigner('ZQXNAME');
@@ -97,14 +102,14 @@ test('joining keeps the key and script facts, and not a word of the event', asyn
     const r = await make(signer, {}, { title: 'ZQXTITLE', description: 'ZQXDESC' });
     joined.join(r, BADGE, BEFORE);
     expect(storage.data.get(KEY)).not.toContain('ZQX');
-    expect(JSON.parse(storage.data.get(KEY))).toEqual([{ key: signer.key, badge: BADGE, joinedAt: BEFORE,
+    expect(JSON.parse(storage.data.get(KEY))).toEqual([{ key: signer.key, nameHash: r.nameHash, badge: BADGE, joinedAt: BEFORE,
         scripts: [{ id: 'abcd2345', revision: 1, signedAt: 32000000 * 60000, hash: r.hash, endsAt: END }] }]);
     // Nothing without a signature is joined, and opening is not joining.
     const empty = createJoinedEvents(fakeStorage());
     expect(empty.join(await unsigned(), null, BEFORE)).toBe(false);
     expect(empty.join(await openCode('{}'), null, BEFORE)).toBe(false);
     empty.noteSeen(r, BEFORE);
-    empty.setBadge(r.key, BADGE, BEFORE);
+    empty.setBadge(r, BADGE, BEFORE);
     expect(empty.list(BEFORE)).toEqual([]);
 });
 
@@ -114,8 +119,8 @@ test('a newer copy seen later makes the first one older', async () => {
     const [r1, r2] = [await make(signer, { r: 1 }), await make(signer, { r: 2 })];
     joined.join(r1, null, BEFORE);
     joined.noteSeen(r2, BEFORE);
-    joined.setBadge(signer.key, BADGE, BEFORE);
-    joined.setBadge(signer.key, ['x'], BEFORE);
+    joined.setBadge(r1, BADGE, BEFORE);
+    joined.setBadge(r1, ['x'], BEFORE);
     expect(codeStatus(r1, joined.list(BEFORE)).code).toBe('older-copy');
     expect(joined.list(BEFORE)[0]).toMatchObject({ joinedAt: BEFORE, badge: BADGE });
     joined.join(r1, null, BEFORE); // going live with it anyway does not hide the newer one
@@ -137,9 +142,15 @@ test('forgotten a day after the end, and a claimed end cannot stretch it', async
     const far = await make(signer, {}, { repeatUntil: '9999-01-01T00:00:00.000Z' });
     expect(far.endsAt).toBeGreaterThan(END + 1000 * DAY);
     joined.join(far, null, BEFORE);
-    joined.noteSeen(far, BEFORE + 50 * DAY); // looking again does not restart the clock
-    expect(joined.list(BEFORE + 60 * DAY - 1)).toHaveLength(1);
-    expect(joined.list(BEFORE + 60 * DAY)).toEqual([]);
+    joined.noteSeen(far, BEFORE + 390 * DAY); // looking again does not restart the clock
+    expect(joined.list(BEFORE + 400 * DAY - 1)).toHaveLength(1);
+    expect(joined.list(BEFORE + 400 * DAY)).toEqual([]);
+
+    // Joined long before: kept until a day after the end all the same.
+    joined.forget(signer.key);
+    joined.join(await make(signer), null, END - 200 * DAY);
+    expect(joined.list(END + DAY - 1)).toHaveLength(1);
+    expect(joined.list(END + DAY)).toEqual([]);
 
     // Joined after the end (a replay): a day from joining, 7 days at most.
     joined.forget(signer.key);
@@ -209,7 +220,7 @@ test('storage missing, full or damaged', async () => {
         joined.forget(signer.key);
         expect(joined.list(BEFORE)).toEqual([]);
     }
-    for (const bad of ['', '{', 'null', '5', '{}', '[null,5,{}]', '[{"key":"x","joinedAt":1}]', JSON.stringify([{ key: signer.key }]), JSON.stringify([{ key: signer.key, joinedAt: '1' }])]) {
+    for (const bad of ['', '{', 'null', '5', '{}', '[null,5,{}]', '[{"key":"x","joinedAt":' + BEFORE + '}]', JSON.stringify([{ key: signer.key }]), JSON.stringify([{ key: signer.key, joinedAt: '1' }])]) {
         const storage = fakeStorage(); storage.data.set(KEY, bad);
         const joined = createJoinedEvents(storage);
         expect(joined.list(BEFORE), bad).toEqual([]);
@@ -217,8 +228,9 @@ test('storage missing, full or damaged', async () => {
         expect(joined.list(BEFORE)).toHaveLength(1);
     }
     const storage = fakeStorage();
-    storage.data.set(KEY, JSON.stringify([{ key: signer.key, joinedAt: BEFORE, badge: [1, 2, 3, 4000], scripts: [null, { id: '__proto__' }, { id: 'abcd2345', revision: 'x' }] }]));
-    expect(createJoinedEvents(storage).list(BEFORE)).toEqual([{ key: signer.key, joinedAt: BEFORE, badge: null, scripts: [] }]);
+    storage.data.set(KEY, JSON.stringify([{ key: signer.key, joinedAt: BEFORE, badge: [1, 2, 3, 4000], scripts: [null, { id: '__proto__' }, { id: 'abcd2345', revision: 'x' },
+        { revision: 5, signedAt: 1, hash: 'x' }, { id: 'abcd2345', revision: 5, signedAt: 1e300, hash: 'x' }] }]));
+    expect(createJoinedEvents(storage).list(BEFORE)).toEqual([{ key: signer.key, nameHash: null, joinedAt: BEFORE, badge: null, scripts: [] }]);
 });
 
 test('a forgotten event does not stay on the phone when storage fills up', async () => {
@@ -231,4 +243,73 @@ test('a forgotten event does not stay on the phone when storage fills up', async
     joined.forget(a.key);
     expect([...storage.data.values()].join()).not.toContain(a.key);
     expect(joined.list(BEFORE).map(e => e.key)).toEqual([b.key]);
+});
+
+test('a whole event says what its worst script is', async () => {
+    const [signer, stranger] = [await newSigner(), await newSigner()];
+    const joined = createJoinedEvents(fakeStorage());
+    const whole = async (...scripts) => openCode(await app('buildSeveralText')(scripts.map(s => s.text)));
+    const says = (opened) => codeStatus(opened, joined.list(BEFORE));
+    const LEAVES_OUT = 'Each script is signed on its own, so this copy may leave some out.';
+    const [a1, a2, b, c] = [await make(signer, { r: 1, t: 31000000 }), await make(signer, { r: 2 }), await make(signer, { s: 'other234' }), await make(signer, { s: 'third234' })];
+
+    expect(says(await whole(a1, b)).line).toBe(CODE_STATUS['first-seen'].line + ' ' + LEAVES_OUT);
+    joined.join(await whole(a2, b, c), null, BEFORE);
+    expect(says(await whole(b, a2))).toMatchObject({ code: 'same-event', needsSecondTap: false, line: 'Signed by the same event you joined. ' + LEAVES_OUT });
+
+    // Put together by a stranger from signed parts: one left out, one old.
+    const forged = await whole(c, a1);
+    expect(forged.state).toBe('signed');
+    expect(says(forged)).toMatchObject({ code: 'older-copy', needsSecondTap: true,
+        line: 'At least one script here is an older copy. This phone has seen a newer one. ' + LEAVES_OUT,
+        facts: { scriptIndex: 1, revision: 1, signedAt: 31000000 * 60000, joined: { revision: 2, signedAt: 32000000 * 60000 } } });
+    expect(says(forged.scripts[1])).toMatchObject({ code: 'older-copy', line: CODE_STATUS['older-copy'].line, facts: { scriptIndex: null } });
+
+    const twin = await make(signer, { r: 2 }, { title: 'Run' });
+    expect(says(await whole(twin, b))).toMatchObject({ code: 'same-revision-different-text', needsSecondTap: true, facts: { scriptIndex: 0 } });
+    const [newer, olderB] = [await make(signer, { r: 9 }), await make(signer, { s: 'other234', r: 5 })];
+    joined.noteSeen(olderB, BEFORE);
+    expect(says(await whole(newer, b, c)).code).toBe('older-copy'); // b, though the first is new
+    expect(says(await whole(await make(stranger), await make(stranger, { s: 'other234' })))).toMatchObject({ code: 'other-event', needsSecondTap: true });
+    // Nothing signed: the sentence about signing is not said.
+    expect(says(await whole(await unsigned())).line).toBe(CODE_STATUS['unsigned-after-joined'].line);
+});
+
+test('the same words signed again are the same copy', async () => {
+    const signer = await newSigner();
+    const joined = createJoinedEvents(fakeStorage());
+    joined.join(await make(signer, { t: 32000000 }), null, BEFORE);
+    expect(codeStatus(await make(signer, { t: 32000001 }), joined.list(BEFORE)).code).toBe('same-event');
+});
+
+test('the event\'s key under another name', async () => {
+    const signer = await newSigner('Big March');
+    const joined = createJoinedEvents(fakeStorage());
+    const real = await make(signer);
+    joined.join(real, BADGE, BEFORE);
+    const other = await make(signer, { n: 'Small March', r: 5 });
+    const says = (opened) => codeStatus(opened, joined.list(BEFORE));
+    expect(says(other)).toMatchObject({ code: 'other-name', needsSecondTap: true,
+        line: 'Made with your event\'s key, but it calls itself something else.', facts: { name: 'Small March', joined: { key: signer.key, badge: BADGE } } });
+    // Seeing it, going live with it or its badge leave the joined event as it was.
+    joined.noteSeen(other, BEFORE);
+    joined.setBadge(other, [9, 9, 9, 9], BEFORE);
+    expect(joined.join(other, [9, 9, 9, 9], BEFORE)).toBe(true);
+    expect(says(other).code).toBe('other-name');
+    expect(says(real)).toMatchObject({ code: 'same-event', facts: { joined: { badge: BADGE } } });
+    // Only the explicit switch takes the other name.
+    expect(joined.switchTo(other, says(other).facts.joined.key, [4, 5, 6, 7], BEFORE)).toBe(true);
+    expect(says(other)).toMatchObject({ code: 'same-event', facts: { joined: { badge: [4, 5, 6, 7] } } });
+    expect(says(real).code).toBe('other-name');
+    expect(joined.list(BEFORE)).toHaveLength(1);
+});
+
+test('no more than 60 scripts are remembered for one event', async () => {
+    const signer = await newSigner();
+    const storage = fakeStorage();
+    const joined = createJoinedEvents(storage);
+    for (let i = 0; i < 62; i++) joined.join(await make(signer, { s: 'role' + (1000 + i) }), null, BEFORE);
+    const ids = JSON.parse(storage.data.get(KEY))[0].scripts.map(s => s.id);
+    expect(ids).toHaveLength(60);
+    expect(ids[59]).toBe('role1061');
 });
