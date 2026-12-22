@@ -1456,6 +1456,13 @@
         </select>
         <div style="font-size:14px; color:var(--text-dim); margin-top:4px;">Sets the default for every step. You can override any single step in the timeline.</div>
 
+        <label class="field-label" for="ed-lead-in">Warning before each step</label>
+        <input id="ed-lead-in" class="field-input" type="text" placeholder="Get ready to" maxlength="40">
+        <div class="ed-checkbox-row" style="margin-top:8px;">
+            <input type="checkbox" id="ed-lead-in-alone">
+            <label for="ed-lead-in-alone">Say only this, not the step's name</label>
+        </div>
+
         <label class="field-label" for="ed-time-window">Timeline window</label>
         <select id="ed-time-window" class="field-select">
             <option value="">Auto</option>
@@ -1529,7 +1536,7 @@
         <button id="btn-record-batch" class="btn-add-action" style="border-color:var(--border-medium); color:var(--text-secondary); display:none;">🎤 Optional: record everything at once</button>
         <button id="btn-record-missing" class="btn-add-action" style="border-color:rgba(52,211,153,0.3); color:var(--accent-green); display:none;">🎤 Record the missing ones</button>
         <button id="btn-play-all-cues" class="btn-add-action" style="border-color:rgba(91,163,255,0.3); color:var(--accent-blue); display:none;">&#x25b6; Play all cues</button>
-        <p id="record-batch-hint" style="font-size:16px; color:var(--text-secondary); margin:6px 2px 0; display:none;">One pass records the &ldquo;Get ready to&hellip;&rdquo; prep lead, then every cue. The app glues the lead to your cue names for each heads-up. Both your recordings and the built-in robot voice keep playing in a pocket; recordings just sound better.</p>
+        <p id="record-batch-hint" style="font-size:16px; color:var(--text-secondary); margin:6px 2px 0; display:none;">One pass records the <span id="record-batch-lead">&ldquo;Get ready to&hellip;&rdquo;</span> prep lead, then every cue. <span id="record-batch-glue">The app glues the lead to your cue names for each heads-up.</span> Both your recordings and the built-in robot voice keep playing in a pocket; recordings just sound better.</p>
         <div id="play-all-status" style="font-size:16px; color:var(--text-dim); margin:6px 2px 0; display:none;"></div>
 
         <div id="ed-timeline-error" class="error-msg" style="margin-top:10px;"></div>
@@ -3410,6 +3417,8 @@ async function enterPractice() {
         defaultCountdownSeconds: evt.defaultCountdownSeconds,
         defaultCountdown: evt.defaultCountdown,
         defaultMode: evt.defaultMode,
+        leadIn: evt.leadIn,
+        leadInAlone: evt.leadInAlone,
     };
     timelinePractice.setOnCountdownTick((seconds, action) => {
         if (state.bakedActive) return; // beeps come from the baked track
@@ -3627,6 +3636,8 @@ async function enterLive() {
         defaultCountdownSeconds: evt.defaultCountdownSeconds,
         defaultCountdown: evt.defaultCountdown,
         defaultMode: evt.defaultMode,
+        leadIn: evt.leadIn,
+        leadInAlone: evt.leadInAlone,
     };
     timelineLive.setOnCountdownTick((seconds, action) => {
         if (state.bakedActive) return; // beeps come from the baked track
@@ -3878,6 +3889,8 @@ function startAudioLoop(mode) {
                     defaultCountdown: evt.defaultCountdown,
                     defaultHapticMode: evt.defaultHapticMode,
                     defaultMode: evt.defaultMode,
+                    leadIn: evt.leadIn,
+                    leadInAlone: evt.leadInAlone,
                 },
                 m.gapToNext,
                 m.groupStartFlag,
@@ -4301,7 +4314,7 @@ async function preloadEventPacks(evt, context) {
             computeActionMeta(evt.timeline, evt.defaultNoticeSeconds),
             { defaultCountdown: evt.defaultCountdown,
               defaultCountdownSeconds: evt.defaultCountdownSeconds,
-              defaultMode: evt.defaultMode },
+              defaultMode: evt.defaultMode, leadIn: evt.leadIn, leadInAlone: evt.leadInAlone },
             (packId, cueId) => packManager.hasCue(packId, cueId));
         robot = lines.length ? await robotVoice.prepare(lines) : { ok: true, total: 0 };
         if (robotVoice.getLoadMs() !== null) robot.loadMs = robotVoice.getLoadMs();
@@ -4387,6 +4400,8 @@ function resetEditorState() {
         repeatCount: null,      // total cycles incl. first, null = no count bound
         codaGapSeconds: null,
         defaultMode: 'cue',     // event-level default playback mode ('cue' | 'clip')
+        leadIn: '',             // '' = "Get ready to"
+        leadInAlone: false,
     };
 }
 
@@ -4431,6 +4446,8 @@ function initEditorInfo() {
     const tz = ed.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone;
     populateTimezoneSelect(tz);
     $('ed-default-mode').value = ed.defaultMode || 'cue';
+    $('ed-lead-in').value = ed.leadIn || '';
+    $('ed-lead-in-alone').checked = !!ed.leadInAlone;
     $('ed-time-window').value = ed.timeWindowSeconds || '';
 
     // Repeat ("coda") fields — either bound turns the feature on.
@@ -4562,6 +4579,8 @@ function keepStep1() {
     ed.startDateTime = $('ed-datetime').value;
     ed.timezone = $('ed-timezone').value;
     ed.defaultMode = ($('ed-default-mode').value === 'clip') ? 'clip' : 'cue';
+    ed.leadIn = $('ed-lead-in').value.trim();
+    ed.leadInAlone = $('ed-lead-in-alone').checked;
     ed.timeWindowSeconds = parseInt($('ed-time-window').value, 10) || null;
 
     const repeatOn = $('ed-repeat-toggle').checked;
@@ -4657,6 +4676,8 @@ function saveEditorInfo() {
     state.editor.startDateTime = datetime;
     state.editor.timezone = $('ed-timezone').value;
     state.editor.defaultMode = ($('ed-default-mode').value === 'clip') ? 'clip' : 'cue';
+    state.editor.leadIn = $('ed-lead-in').value.trim();
+    state.editor.leadInAlone = $('ed-lead-in-alone').checked;
     const twVal = $('ed-time-window').value;
     state.editor.timeWindowSeconds = twVal ? parseInt(twVal, 10) : null;
 
@@ -4815,15 +4836,23 @@ function createActionDetails(action) {
  * @param {Object|null} action - null for the prep-lead card
  * @returns {string} HTML
  */
+/** The words to record as the prep lead, as set on Step 1. */
+function editorLeadInPrompt() {
+    return (cleanLeadIn(state.editor.leadIn) || DEFAULT_LEAD_IN) +
+        (state.editor.leadInAlone ? '' : '…');
+}
+
 function recordingBlockHtml(index, kind, action) {
     const isLead = kind === 'prep-lead';
     const idleTitle = isLead ? '🎤 Record the Prep Lead' : '🎤 Record Your Voice';
     const doneTitle = isLead ? '🎤 Prep Lead Recorded ✓' : '🎤 Recorded ✓';
     // Copy drafts pending the maintainer's review (v57).
     const idleHint = isLead
-        ? 'Say &ldquo;Get ready to&hellip;&rdquo; &mdash; just those words. This one clip opens every ' +
-          'heads-up: the app follows it with the cue names in your voice. ' +
-          'Without it, heads-ups use the robot voice, which is silent in a pocket.'
+        ? 'Say &ldquo;' + escapeHtml(editorLeadInPrompt()) + '&rdquo; &mdash; just those words. ' +
+          (state.editor.leadInAlone
+              ? 'This one clip is the whole heads-up.'
+              : 'This one clip opens every heads-up: the app follows it with the cue names in your voice.') +
+          ' Without it, heads-ups use the robot voice.'
         : 'Record a cue in your own voice. Keep it short and clear.';
     const recordedHint = isLead
         ? 'Play checks the saved prep lead on this device.'
@@ -5269,6 +5298,10 @@ function updateBatchRecorderButtonVisibility() {
     const uncued = findUncuedActions();
     const missingBtn = $('btn-record-missing');
     const hint = $('record-batch-hint');
+    $('record-batch-lead').textContent = '“' + editorLeadInPrompt() + '”';
+    $('record-batch-glue').textContent = state.editor.leadInAlone
+        ? 'Each heads-up is just the lead.'
+        : 'The app glues the lead to your cue names for each heads-up.';
 
     // Headline pass covers everything and stays available once cues exist —
     // re-recording the whole script is a normal thing to want.
@@ -5377,7 +5410,7 @@ function showBatchRecorderAction() {
     const action = isLead ? null : state.editor.actions[step.index];
 
     $('batch-step-label').textContent = isLead ? 'Prep lead' : 'Cue';
-    $('batch-cue-text').textContent = isLead ? 'Get ready to…' : action.action;
+    $('batch-cue-text').textContent = isLead ? editorLeadInPrompt() : action.action;
     $('batch-progress').textContent = `${state_local.currentIdx + 1} of ${state_local.steps.length}`;
 
     // Reset UI to idle (record button visible, preview hidden)
@@ -6151,7 +6184,17 @@ function finalizeEditorEvent() {
         timeline: timeline,
         timeWindowSeconds: ed.timeWindowSeconds || undefined,
         defaultMode: (ed.defaultMode === 'clip') ? 'clip' : undefined,
+        leadIn: ed.leadIn || undefined,
+        leadInAlone: ed.leadInAlone || undefined,
     };
+
+    // "Say only this": a step with no recording still has to name the voice
+    // pack, or the recorded lead-in would not be found for it
+    if (ed.leadInAlone && ed.ownLead) {
+        for (const step of timeline) {
+            if (!step.pack) step.pack = packManager.getSyntheticPackId();
+        }
+    }
 
     // Bounded repeat ("coda"): one bound only — until-a-time XOR a cycle count.
     if (ed.repeatUntil) {
@@ -6843,6 +6886,8 @@ async function loadDraft(id) {
     state.editor.repeatCount = draft.repeatCount || null;
     state.editor.codaGapSeconds = draft.codaGapSeconds ?? null;
     state.editor.defaultMode = (draft.defaultMode === 'clip') ? 'clip' : 'cue';
+    state.editor.leadIn = draft.leadIn || '';
+    state.editor.leadInAlone = !!draft.leadInAlone;
     state.editor.editingIndex = -1;
     state.editor.expandedIndex = -1;
     transitionTo('editor-info');
@@ -6865,6 +6910,8 @@ function collectDraftFromEditor() {
         defaultMode: $('ed-default-mode')
             ? (($('ed-default-mode').value === 'clip') ? 'clip' : 'cue')
             : (state.editor.defaultMode || 'cue'),
+        leadIn: $('ed-lead-in') ? $('ed-lead-in').value.trim() : (state.editor.leadIn || ''),
+        leadInAlone: $('ed-lead-in-alone') ? $('ed-lead-in-alone').checked : !!state.editor.leadInAlone,
     };
 }
 
@@ -7185,6 +7232,8 @@ $('btn-ed-next2').addEventListener('click', async () => {
     if (timing.closePairs.length && !(await askConfirm(timingWarningMessage(timing.closePairs), 'Continue anyway', 'Go back'))) {
         return;  // author chose to go back and space them out
     }
+    state.editor.ownLead = !!(await packManager.getCueAudioData(
+        packManager.getSyntheticPackId(), 'prep-lead').catch(() => null));
     // Build the event here first so a problem (a daylight-saving gap, a repeat
     // that cannot run) shows on this step instead of a blank review screen.
     try {
