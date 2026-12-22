@@ -82,8 +82,8 @@ by ear:
 | `Lead-in: Hup` | "Hup wave left" |
 | `Lead-in: Hup` and `Lead-in only: yes` | "Hup" |
 
-A resource pack's `prep-lead` recording is used in place of these words when
-there is one. Clip steps have no warning. Versions of the app from before this
+A resource pack's `prep-lead` recording is played when it was recorded for the
+same words. Otherwise the robot voice says yours. Clip steps have no warning. Versions of the app from before this
 setting say "Get ready to".
 
 ### Playback mode: cue vs clip

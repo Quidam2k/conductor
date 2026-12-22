@@ -66,7 +66,9 @@ const state = {
     sharePassword: null,        // Set when password-protect checkbox is checked
     weakPasswordAck: null,      // The short password the author pressed past the warning for
     shareCache: null,           // { plain, password, promise }: the locked code last made (getShareEncoded)
-    protectedSource: null,      // { event, code }: the v1e_/v1f_ code state.event was unlocked from, so re-shares stay locked
+    wholeCode: null,            // { opened, lockedCode }: a code holding several scripts, while one is being picked
+    scanToCheck: false,         // The camera is open for "Check a code": explain what it reads, open nothing
+    codeSource: null,           // { event, opened, lockedCode, whole }: the code state.event came from (adoptCode; read it with currentCode)
     swUpdateWaiting: false,      // True once a newer Service Worker has installed and is waiting (preflight "refresh" warning)
     editor: {
         title: '',
@@ -95,6 +97,8 @@ const robotVoice = createRobotVoice({
 });
 audio.setRobotCueId((style, text) => robotVoice.cueId(style, text));
 const draftManager = createDraftManager();
+const joined = createJoinedEvents();     // events this phone has joined, by the key that signed them
+const eventKeys = createEventKeys();     // keys of the events made on this phone
 let timelinePractice = null;    // CircularTimeline for practice canvas
 let timelineLive = null;        // CircularTimeline for live canvas
 
@@ -111,6 +115,8 @@ audio.setResourcePackResolver(packManager.getResolver());
 // Existence check (no playback) — lets baked mode know which pack clips are
 // already in the baked track so the live path doesn't double them.
 audio.setResourcePackHasCue((cueId, packId) => packManager.hasCue(packId, cueId));
+// A recorded lead-in plays only for an event that asks for the words it says.
+audio.setLeadWordsProvider((packId) => packManager.getLeadWords(packId));
 // Share the pack manager's AudioContext for tone beeps so iOS sees a single
 // unlocked context across BufferSource + OscillatorNode playback.
 audio.setAudioContextProvider(() => packManager.getAudioContext());
@@ -177,6 +183,15 @@ function askConfirm(message, yesLabel = 'OK', noLabel = 'Cancel', focusNo = fals
     });
 }
 
+let _noticeTimer = null;
+/** Say something that happened, over any screen, for a while. Asks nothing. */
+function showNotice(message) {
+    const el = $('app-notice');
+    el.textContent = message;
+    clearTimeout(_noticeTimer);
+    _noticeTimer = setTimeout(() => { el.textContent = ''; }, 12000);
+}
+
 let _focusTrapCleanup = null;
 
 function trapFocus(overlayEl) {
@@ -223,6 +238,8 @@ function releaseFocus() {
 const $ = (id) => document.getElementById(id);
 const screens = {
     'input':           $('screen-input'),
+    'check':           $('screen-check'),
+    'whole':           $('screen-whole'),
     'preview':         $('screen-preview'),
     'practice':        $('screen-practice'),
     'live':            $('screen-live'),
@@ -237,7 +254,7 @@ const screens = {
 // Screen transitions
 // ═══════════════════════════════════════════════════════════════════════════
 
-const screenDepth = { 'input': 0, 'packs': 1, 'preview': 1, 'practice': 2, 'live': 3, 'completed': 4, 'editor-info': 1, 'editor-timeline': 2, 'editor-review': 3 };
+const screenDepth = { 'input': 0, 'packs': 1, 'check': 1, 'whole': 0.5, 'preview': 1, 'practice': 2, 'live': 3, 'completed': 4, 'editor-info': 1, 'editor-timeline': 2, 'editor-review': 3 };
 
 // Generation counter for async enter continuations. enterPractice/enterLive
 // await mid-flight (pack preload, bake); if the user leaves the mode during
@@ -253,6 +270,13 @@ let pendingSwReload = false;
 
 const isEditorScreen = (mode) => String(mode).startsWith('editor-');
 
+/** True if a reload on this screen would lose something: a run, typing in the
+ *  editor, or a previewed event that no code brings back. */
+function reloadLoses(mode) {
+    return mode === 'live' || mode === 'practice' || isEditorScreen(mode)
+        || (mode === 'preview' && !!state.event && !currentCode() && !readLoadedCode());
+}
+
 // Back-swipe guard: each screen transition pushes a history entry, so the
 // browser/OS back gesture walks back one screen instead of leaving the app.
 // Set while handling popstate so that navigation doesn't push again.
@@ -267,7 +291,7 @@ function transitionTo(newMode) {
     if (!historyNavigating && newMode !== state.mode) {
         try { history.pushState({ screen: newMode }, ''); } catch (e) { /* file:// edge cases */ }
     }
-    if (newMode !== state.mode) dismissConfirm();
+    if (newMode !== state.mode) { dismissConfirm(); answerCodeWarning(false); }
 
     // No recording outlives the screen it was started on
     if (newMode !== state.mode) {
@@ -284,6 +308,10 @@ function transitionTo(newMode) {
             .then(() => { if (state.mode === 'input') renderDraftList(); })
             .catch((e) => console.warn('Draft not saved:', e));
     }
+
+    // The same for a step form left open. (The buttons that leave this step
+    // have been through keepOpenStep already.)
+    if (state.mode === 'editor-timeline' && newMode !== state.mode) saveStepForm();
 
     // 1. Stop any running loops
     stopLoops();
@@ -314,8 +342,8 @@ function transitionTo(newMode) {
     if (newMode === 'input') clearLoadedCode();
 
     // Deferred SW-update reload: safe now that we're on a shallow screen
-    // (input/preview/packs/editor-info) — nothing time-critical is running.
-    if (pendingSwReload && (screenDepth[newMode] || 0) <= 1 && !isEditorScreen(newMode)) {
+    // (input/preview/packs) — nothing time-critical is running.
+    if (pendingSwReload && (screenDepth[newMode] || 0) <= 1 && !reloadLoses(newMode)) {
         // Let a draft that is being written finish first
         const reload = () => location.reload();
         Promise.resolve(state.editor && state.editor.saving).then(reload, reload);
@@ -334,8 +362,17 @@ function transitionTo(newMode) {
         case 'input':
             $('input-paste').value = '';
             $('input-error').textContent = '';
+            state.wholeCode = null;
             renderDraftList();
             updateInputLayout();
+            break;
+
+        case 'check':
+            clearCheckResult();
+            break;
+
+        case 'whole':
+            renderWhole();
             break;
 
         case 'preview':

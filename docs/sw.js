@@ -19,6 +19,7 @@ const ASSETS = [
     './js/eventEncoder.js',
     './js/eventSigning.js',
     './js/badgeWords.js',
+    './js/codeExplain.js',
     './js/timingEngine.js',
     './js/audioService.js',
     './js/audioMp3.js',
@@ -31,10 +32,12 @@ const ASSETS = [
     './js/circularTimeline.js',
     './js/app-core.js',
     './js/app-input.js',
+    './js/app-check.js',
     './js/app-preview.js',
     './js/app-live.js',
     './js/app-editor.js',
     './js/app-recording.js',
+    './js/app-events.js',
     './js/app-share.js',
     './js/app-packs.js',
     './js/app-start.js',
@@ -49,15 +52,22 @@ const ASSETS = [
     './icon-512.png',
     './apple-touch-icon.png',
 ];
+// What the app cannot open without. The rest (icons, guides, test pages) is
+// stored if it loads: one blocked file must not hold a new build back.
+const isRequired = (a) => /^\.\/(index\.html|conductor\.html|js\/.*|lib\/.*)?$/.test(a);
 const PRECACHED = new Set(ASSETS.map(a => new URL(a, self.location).href));
 
 // Install: precache all app assets
 self.addEventListener('install', (e) => {
+    // Read from the origin, not the HTTP cache: Pages sends max-age=600,
+    // so a cached read could store pre-deploy files under the new name.
+    const fresh = (u) => new Request(u, { cache: 'reload' });
     e.waitUntil(
         caches.open(CACHE_NAME)
-            // Read from the origin, not the HTTP cache: Pages sends max-age=600,
-            // so a cached read could store pre-deploy files under the new name.
-            .then(cache => cache.addAll(ASSETS.map(u => new Request(u, { cache: 'reload' }))))
+            .then(cache => Promise.all([
+                cache.addAll(ASSETS.filter(isRequired).map(fresh)),
+                ...ASSETS.filter(a => !isRequired(a)).map(u => cache.add(fresh(u)).catch(() => {})),
+            ]))
             .then(() => self.skipWaiting())
     );
 });

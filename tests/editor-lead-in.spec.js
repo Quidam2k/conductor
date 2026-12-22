@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { installTakes, recordInRow } = require('./editor-helpers');
 
 // The editor's "Warning before each step" box and "Say only this".
 
@@ -51,7 +52,8 @@ test('"Say only this" uses a recorded lead-in for steps with no recording', asyn
     await fillStep1(page, 'Hup', true);
     await page.evaluate(async () => {
         const ctx = new OfflineAudioContext(1, 2400, 24000);
-        await packManager.saveSyntheticCue('prep-lead', ctx.createBuffer(1, 2400, 24000), { overwrite: true });
+        await packManager.saveSyntheticCue('prep-lead', ctx.createBuffer(1, 2400, 24000),
+            { overwrite: true, leadIn: 'Hup' });
     });
     await addStep(page);
     await page.click('#btn-ed-next2');
@@ -60,4 +62,28 @@ test('"Say only this" uses a recorded lead-in for steps with no recording', asyn
     expect(r).toMatchObject({ alone: true, packs: [r.ownPack] });
     // The others need the voice pack, so it is offered for sharing
     await expect(page.locator('#ed-voice-share-card')).toBeVisible();
+});
+
+test('a lead-in recorded for other words says so, is not used, and can be recorded again', async ({ page }) => {
+    await installTakes(page);
+    await fillStep1(page, 'Hup', true);
+    await page.evaluate(async () => {
+        localStorage.setItem('conductor-voice-copy-offered', '1');
+        const ctx = new OfflineAudioContext(1, 2400, 24000);
+        await packManager.saveSyntheticCue('prep-lead', ctx.createBuffer(1, 2400, 24000), { overwrite: true });
+    });
+    await addStep(page);
+    const lead = page.locator('.ed-prep-lead-card .ed-recording-section');
+    const hint = lead.locator('.ed-recording-state-recorded .ed-recording-hint');
+    await expect(hint).toHaveText('Recorded for: “Get ready to”. This event says “Hup”, '
+        + 'so the robot voice says it until you record it again.');
+    await page.click('#btn-ed-next2');
+    await expect(page.locator('#screen-editor-review')).toHaveClass(/active/);
+    expect(await built(page)).toMatchObject({ alone: true, packs: [null] });
+
+    await page.click('#btn-ed-back2');
+    await lead.locator('.ed-recording-state-recorded .ed-btn-rerecord').click();
+    await recordInRow(page, -1, 30);
+    await expect(hint).toHaveText('Play checks the saved prep lead on this device.');
+    expect(await page.evaluate(() => packManager.getOwnLeadWords())).toBe('Hup');
 });

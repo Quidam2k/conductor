@@ -8,9 +8,9 @@ Welcome! Conductor is a free, private tool for coordinating groups of people usi
 
 Short answers. Button names are written exactly as they appear in the app.
 
-**If you are running an event:** [make one](#how-do-i-make-an-event) · [change the time](#how-do-i-change-the-time) · [send it](#how-do-i-send-it-to-people) · [no signal](#how-do-i-send-it-to-someone-with-no-signal) · [computer to phone](#how-do-i-move-it-from-my-computer-to-my-phone) · [record my voice](#how-do-i-record-my-own-voice) · [other voices and sounds](#how-do-i-use-someone-elses-voice-or-a-sound-effect) · [repeat it](#how-do-i-make-it-repeat) · [speaker plays clips](#how-do-i-make-a-speaker-play-clips-while-people-act) · [password](#how-do-i-put-a-password-on-it) · [privacy](#is-my-event-private)
+**If you are running an event:** [make one](#how-do-i-make-an-event) · [change the time](#how-do-i-change-the-time) · [send it](#how-do-i-send-it-to-people) · [no signal](#how-do-i-send-it-to-someone-with-no-signal) · [computer to phone](#how-do-i-move-it-from-my-computer-to-my-phone) · [record my voice](#how-do-i-record-my-own-voice) · [other voices and sounds](#how-do-i-use-someone-elses-voice-or-a-sound-effect) · [repeat it](#how-do-i-make-it-repeat) · [speaker plays clips](#how-do-i-make-a-speaker-play-clips-while-people-act) · [password](#how-do-i-put-a-password-on-it) · [several scripts](#several-scripts-one-event) · [lost key](#lost-your-event-key) · [privacy](#is-my-event-private)
 
-**If you are joining one:** [join](#how-do-i-join-an-event) · [Home Screen](#how-do-i-put-conductor-on-my-home-screen) · [rehearse](#how-do-i-rehearse) · [arrive late](#what-if-i-arrive-late) · [locked phone](#what-if-my-phone-is-locked) · [no sound](#why-is-there-no-sound) · [small text](#how-do-i-make-the-text-bigger)
+**If you are joining one:** [join](#how-do-i-join-an-event) · [whose code is it?](#is-this-really-my-organizers-code) · [Home Screen](#how-do-i-put-conductor-on-my-home-screen) · [rehearse](#how-do-i-rehearse) · [arrive late](#what-if-i-arrive-late) · [locked phone](#what-if-my-phone-is-locked) · [no sound](#why-is-there-no-sound) · [small text](#how-do-i-make-the-text-bigger)
 
 ### How do I make an event?
 
@@ -95,6 +95,31 @@ Send each to the right phones. If you want every phone to play a clip at some st
 
 On **Review & Share**, tick **Password protect** and type the password twice. Then share as usual. Tell people the password separately. Use 8 characters or more: anyone who has the link can try guesses. People need a current copy of Conductor to open it.
 
+### Several scripts, one event
+
+Different roles can have their own scripts, all at the same start time.
+
+1. Make the first script and go to **Review & Share**.
+2. Tap **Add Another Script to This Event**. The start time, time zone and description are copied. Give it its own title, such as the role, and add its steps.
+3. On **Review & Share**, pick **What to share**: this script, only one of the others, or the whole event.
+
+Whoever opens the whole event picks their script from a list. The home screen groups your scripts by event. **Copy** makes another script from one you have. If you change the start time later, change it in each script.
+
+**Your scripts are signed.** The first time you share, Conductor makes a key for the event and shows a badge of four words. Announce those four words where people already trust you, so they can check a code against them. The phone then keeps a key that shows it made the event. If you do not want that, tick **Share unsigned** before you share.
+
+To sign from a second phone, or with somebody organizing with you, tap **Save a locked backup**. Write down the passphrase, which is shown once. On the other phone, open **Event keys and backups** (under **My Drafts**) or **Event key** (on **Review & Share**), and load the file. Anyone with the file and the passphrase can sign as your event.
+
+A signature covers the script, not the recordings in a voice pack.
+
+### Lost your event key?
+
+A key is deleted 7 days after its event ends, unless you tick **Keep this key longer**. Clearing the phone or the browser's data removes it too.
+
+- **You have a locked backup:** load it, and the badge stays the same.
+- **You have no backup:** share the script again. Conductor asks, then makes a new key and a new badge. Announce the new badge the way you announced the first one, and say that it replaces it. People who joined with the old badge see "NOT from the event you joined" and can switch.
+
+If somebody else may have your key, delete it under **Event key**, share again and announce the new badge. A key that got out cannot be cancelled.
+
 ### Is my event private?
 
 Conductor does not send your event to a server, and there are no accounts or tracking. But **anyone who gets the link, code or QR code can open the event**, unless you put a password on it. That includes any meeting place written in it. It is only as private as the way you send it.
@@ -102,6 +127,24 @@ Conductor does not send your event to a server, and there are no accounts or tra
 ### How do I join an event?
 
 See [Joining an Event](#joining-an-event-for-participants). In short: tap the link, or open Conductor and tap **Scan QR Code**, or paste the code and tap **Load Event**.
+
+### Is this really my organizer's code?
+
+The top of the preview says where a code comes from. An organizer can **sign** an event. It then has a **badge** of four words, said as two pairs, such as "Crimson Falcon, Quiet Harbor".
+
+- **The first time:** compare all four words with the ones your organizer announced, out loud or in a group you already know. Do not go by a badge printed next to the code: whoever made the code could print that too. If they match, tap **This Is My Event**. Going live does the same. Practice does not.
+- **After that:** a code from the same event says **Signed by the same event you joined**. You do not have to compare the words again.
+- **NOT from the event you joined:** it was signed with another key. The app shows both badges and asks once more before going live. If the one you joined was the wrong one, tap **I joined the wrong one: switch to this badge**.
+- **Not signed:** the code can't show who made it. That is normal: every link made before signing looks like this, and older copies of Conductor drop the signature. If your organizer announced a badge, ask them for a copy that carries it.
+- **Older copy**, or **two different copies with the same version number:** ask your organizer which one to use.
+
+Below that, **What this phone will say** lists the exact words of every step, so you can read them before you take part.
+
+**What a badge can't tell you.** It shows that two codes were made with the same key. It does not show that the person holding the key means well, and there is no way to cancel a stolen key. It does not cover recordings, which come from a voice pack. A copied website can show any badge it likes, so scan from inside the Conductor you already have.
+
+**What your phone keeps.** For an event you joined: its key, its badge, fingerprints of its name and scripts, and dates. It is removed when you open Conductor more than a day after the event ended, and by **Clear This Phone**. Until then, someone holding your phone and the event's code could tell that you joined it.
+
+To find out what any other QR code or link is, tap **Check a Code** on the Home screen. It explains the code in words and opens nothing.
 
 ### How do I put Conductor on my Home Screen?
 
@@ -499,7 +542,7 @@ These are conventions, not requirements. The app finds each cue's file by the pa
 - **Be clear** — Speak at a normal pace, enunciate. This plays through phone speakers in noisy environments
 - **Consistent volume** — Normalize your recordings so they're all roughly the same loudness
 - **WAV or MP3** — Both work. WAV is higher quality, MP3 is smaller. For voice cues, MP3 is fine
-- **The prep lead** — Record one clip that says just "Get ready to…" and store it under the reserved cue ID `prep-lead`. The app glues it to your cue clips to build every advance warning ("Get ready to… freeze"), so one take covers the whole pack
+- **The prep lead** — Record one clip that says just "Get ready to…" and store it under the reserved cue ID `prep-lead`. The app glues it to your cue clips to build every advance warning ("Get ready to… freeze"), so one take covers the whole pack. If it says other words, name them in the manifest's `leadIn` field: it plays only for events that use the same words
 
 ### Bundling Events
 

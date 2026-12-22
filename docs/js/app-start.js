@@ -18,12 +18,7 @@ setHostBanner();
 // ═══════════════════════════════════════════════════════════════════════════
 
 // Input screen
-$('btn-load').addEventListener('click', () => {
-    if (loadFromString($('input-paste').value)) {
-        state.previewReturnTo = 'input';
-        transitionTo('preview');
-    }
-});
+$('btn-load').addEventListener('click', () => loadFromString($('input-paste').value));
 
 function loadDemo() {
     createDemoEvent();
@@ -82,10 +77,7 @@ $('event-file-input').addEventListener('change', (e) => {
                 await loadDraft((await draftManager.saveDraft(draft)).id);
                 return;
             }
-            if (loadFromString(text)) {
-                state.previewReturnTo = 'input';
-                transitionTo('preview');
-            }
+            await loadFromString(text);
         }).catch(err => {
             $('input-error').textContent = 'Could not read file: ' + friendlyError(err.message);
         });
@@ -93,7 +85,7 @@ $('event-file-input').addEventListener('change', (e) => {
     }
 });
 
-$('btn-scan-qr').addEventListener('click', openQRScanner);
+$('btn-scan-qr').addEventListener('click', () => openQRScanner());
 $('btn-qr-close').addEventListener('click', closeQRScanner);
 
 $('btn-create').addEventListener('click', () => {
@@ -109,6 +101,21 @@ $('btn-start-practice').addEventListener('click', () => {
 $('btn-preview-back').addEventListener('click', () => {
     transitionTo(state.previewReturnTo);
 });
+
+// Check a code
+$('btn-check-code').addEventListener('click', () => transitionTo('check'));
+$('btn-check-scan').addEventListener('click', () => openQRScanner(true));
+$('btn-check-paste').addEventListener('click', () => showCheckResult($('check-paste').value));
+$('btn-check-show').addEventListener('click', showCheckedEvent);
+$('btn-check-back').addEventListener('click', () => transitionTo('input'));
+
+// A code holding several scripts
+$('btn-whole-back').addEventListener('click', () => transitionTo('input'));
+
+// The question before going live with a code whose status is a warning
+$('btn-code-warning-go').addEventListener('click', () => answerCodeWarning(true));
+$('btn-code-warning-back').addEventListener('click', () => answerCodeWarning(false));
+$('btn-code-warning-close').addEventListener('click', () => answerCodeWarning(false));
 
 // Practice screen
 $('speed-slider').addEventListener('input', (e) => {
@@ -159,15 +166,13 @@ $('btn-go-live').addEventListener('click', async () => {
             $('preview-banner').scrollIntoView({ behavior: 'smooth', block: 'center' });
             return;
         }
+        if (!(await confirmCodeWarning())) return;
         if (!(await askConfirm('This event was set for ' + startDisplay(evt) + '. '
             + 'Restart it on this phone, 1 minute from now? Other phones are not affected.',
             'Restart in 1 minute', 'Cancel'))) {
             return;
         }
-        state.event = rebaseEventToNow(evt);
-        // Same event with its clock moved: it stays tied to its locked code,
-        // so sharing from here sends the original, never a plain copy.
-        if (state.protectedSource && state.protectedSource.event === evt) state.protectedSource.event = state.event;
+        adoptRestart(rebaseEventToNow(evt));
         state.actionMeta = null; // recompute from the rebased timeline
         renderPreview();
     } else {
@@ -184,10 +189,17 @@ $('btn-go-live').addEventListener('click', async () => {
             $('preview-banner').scrollIntoView({ behavior: 'smooth', block: 'center' });
             return;
         }
+        if (!(await confirmCodeWarning())) return;
     }
     // Phase D: run the "Session Ready?" preflight before entering Live. The
     // confirm tap is a fresh user gesture, so enterLive still unlocks audio.
-    showPreflight(state.event, () => transitionTo('live'));
+    const checked = state.event;
+    showPreflight(checked, () => {
+        // Another code was opened meanwhile: it has not been through these checks
+        if (state.event !== checked) return;
+        joinCurrentCode();
+        transitionTo('live');
+    });
 });
 
 $('btn-practice-stop').addEventListener('click', () => {
@@ -275,11 +287,11 @@ $('btn-ed-cancel').addEventListener('click', async () => {
 // Editor — Step 2
 $('btn-add-action').addEventListener('click', addNewAction);
 $('btn-ed-next2').addEventListener('click', async () => {
-    // An abandoned empty edit form counts as nothing typed — prune and proceed
-    state.editor.actions = state.editor.actions.filter(a => a.action && a.action.trim());
-    state.editor.editingIndex = -1;
+    // An abandoned empty edit form counts as nothing typed — pruned by the redraw
+    if (!(await keepOpenStep())) return;
     state.editor.expandedIndex = -1;
-    saveDraftFromEditor().catch(() => {});
+    renderEditorTimeline();
+    await saveDraftFromEditor().catch(() => {}); // it may have to save under another title
     if (state.editor.actions.length === 0) {
         $('ed-timeline-error').textContent = 'Add at least one action.';
         return;
@@ -292,8 +304,7 @@ $('btn-ed-next2').addEventListener('click', async () => {
     if (timing.closePairs.length && !(await askConfirm(timingWarningMessage(timing.closePairs), 'Continue anyway', 'Go back'))) {
         return;  // author chose to go back and space them out
     }
-    state.editor.ownLead = !!(await packManager.getCueAudioData(
-        packManager.getSyntheticPackId(), 'prep-lead').catch(() => null));
+    state.editor.ownLead = await packManager.getOwnLeadWords().catch(() => null);
     // Build the event here first so a problem (a daylight-saving gap, a repeat
     // that cannot run) shows on this step instead of a blank review screen.
     try {
@@ -304,20 +315,17 @@ $('btn-ed-next2').addEventListener('click', async () => {
     }
     transitionTo('editor-review');
 });
-$('btn-ed-back1').addEventListener('click', () => {
-    // Leaving the screen abandons any open edit form — an empty one gets pruned
-    state.editor.editingIndex = -1;
+$('btn-ed-back1').addEventListener('click', async () => {
+    if (!(await keepOpenStep())) return;
     state.editor.expandedIndex = -1;
     transitionTo('editor-info');
 });
 
 // Editor — Save Draft
-$('btn-save-draft').addEventListener('click', () => {
-    saveDraftFromEditor().catch((e) => {
-        showDraftSavedIndicator((e && e.name === 'QuotaExceededError')
-            ? 'Storage full — delete a resource pack or an old draft.'
-            : 'Could not save draft.');
-    });
+$('btn-save-draft').addEventListener('click', async () => {
+    if (!(await keepOpenStep())) return;
+    renderEditorTimeline();
+    saveDraftFromEditor().catch(() => {});
 });
 
 // Drafts — click delegation for load/delete
@@ -356,9 +364,13 @@ function drawShareQR(canvas, text) {
     if (bytes > MAX_QR_BYTES) return false;
     const modules = 21 + 4 * QR_M_BYTES.findIndex(max => bytes <= max);
     const dpr = window.devicePixelRatio || 1;
-    let cell = Math.max(1, Math.floor(280 * dpr / modules));
+    // The text size setting zooms the page: the padding beside the code grows
+    // with it, and so would the code's own CSS size
+    const zoom = parseFloat(getComputedStyle(document.documentElement).zoom) || 1;
+    const room = window.innerWidth - 32 * zoom;
+    let cell = Math.max(1, Math.floor(Math.min(280, room) * dpr / modules));
     // One screen pixel per module is too small to film; use two if they fit
-    if (cell * modules / dpr < 260 && (cell + 1) * modules / dpr <= window.innerWidth - 32) cell++;
+    if (cell * modules / dpr < 260 && (cell + 1) * modules / dpr <= room) cell++;
     QrCreator.render({
         text,
         radius: 0.4,
@@ -367,7 +379,7 @@ function drawShareQR(canvas, text) {
         background: '#1a1a2e',
         size: cell * modules,
     }, canvas);
-    canvas.style.width = canvas.style.height = (cell * modules / dpr) + 'px';
+    canvas.style.width = canvas.style.height = (cell * modules / dpr / zoom) + 'px';
     return true;
 }
 
@@ -663,8 +675,8 @@ $('btn-share-app').addEventListener('click', function() {
 $('btn-clear-phone').addEventListener('click', clearThisPhone);
 
 // ─── Clear This Phone ────────────────────────────────────────────────────────
-// Removes everything the app stored here: both IndexedDB databases (drafts,
-// packs, My Voice recordings) and every localStorage key the app or its test
+// Removes everything the app stored here: the IndexedDB databases (drafts,
+// packs, My Voice recordings, event keys) and every localStorage key the app or its test
 // pages wrote. Databases go first and settings last, so a wipe that is waiting
 // on another tab never leaves settings pointing at missing data.
 
@@ -682,7 +694,8 @@ function deleteAppDatabase(name, onBlocked) {
 async function clearThisPhone() {
     const ok = await askConfirm(
         'This deletes everything Conductor has saved here: drafts, imported packs, ' +
-        'My Voice recordings, settings and saved test results. It cannot be undone.\n\n' +
+        'My Voice recordings, event keys, the events this phone joined, settings and saved test results. ' +
+        'Without its key, an event you made can no longer be signed with the same badge. It cannot be undone.\n\n' +
         'Not cleared: browser history, files you downloaded, and Conductor opened another way. ' +
         'A browser tab, a Home Screen icon and a downloaded copy each keep their own data, ' +
         'so clear each one you have used.',
@@ -694,7 +707,7 @@ async function clearThisPhone() {
     btn.disabled = true;
     status.textContent = 'Clearing…';
     try {
-        await Promise.all([draftManager.close(), packManager.close()]);
+        await Promise.all([draftManager.close(), packManager.close(), eventKeys.close()]);
         const blocked = () => {
             status.textContent = 'Not finished yet. Close every other Conductor tab or window; ' +
                 'clearing completes as soon as they close.';
@@ -702,6 +715,7 @@ async function clearThisPhone() {
         await Promise.all([
             deleteAppDatabase(DRAFT_DB_NAME, blocked),
             deleteAppDatabase(RPM_DB_NAME, blocked),
+            deleteAppDatabase(EVENT_KEY_DB_NAME, blocked),
         ]);
     } catch (e) {
         status.textContent = 'Could not clear this phone. Clear this site’s data in your browser settings instead.';
@@ -816,14 +830,8 @@ let hashAsk = 0, hashRestore = null;
 window.addEventListener('hashchange', () => {
     const oldHash = lastHash;
     lastHash = location.hash;
-    const open = () => {
-        if (loadFromHash()) {
-            state.previewReturnTo = 'input';
-            transitionTo('preview');
-        }
-    };
     const mode = state.mode;
-    if (mode !== 'live' && mode !== 'practice') { open(); return; }
+    if (mode !== 'live' && mode !== 'practice') { loadFromHash(); return; }
     // Mid-run, only a v1 event link can interrupt (it asks first). Any other
     // hash, an #anchor or an old unprefixed code, is ignored: never swapped in.
     if (!/^#v1[a-z]?_/.test(location.hash)) return;
@@ -840,7 +848,7 @@ window.addEventListener('hashchange', () => {
                 // Stop first, so a broken link shows its error on Input and a
                 // locked one asks for its password with nothing still playing.
                 transitionTo('input');
-                open();
+                loadFromHash();
                 return;
             }
             try { history.replaceState(history.state, '', restore || (location.pathname + location.search)); } catch (e) {}
@@ -849,7 +857,11 @@ window.addEventListener('hashchange', () => {
 });
 
 // Leaving the page (or its being frozen in the back cache) frees the microphone
-window.addEventListener('pagehide', () => releaseMicrophone());
+// and keeps what was typed.
+window.addEventListener('pagehide', () => {
+    releaseMicrophone();
+    saveDraftOnLeaving();
+});
 
 // Back gesture / browser back: walk back one screen instead of leaving the
 // app (transitions push history entries — see transitionTo). From the input
@@ -900,44 +912,45 @@ Promise.all([packManager.listPacks(), draftManager.listDrafts()])
  * After a reload, put back the event this tab had loaded (see LOADED_KEY) on
  * Preview — never straight into Live. A locked code asks for its password
  * again. A code that no longer parses is dropped with the normal error.
- * Returns true if it navigated to Preview.
+ * Resolves to true if it opened something.
  */
-function restoreLoadedEvent() {
+async function restoreLoadedEvent() {
     const saved = readLoadedCode();
     if (!saved) return false;
-    const stored = saved.code;
-    if (stored === 'demo') {
-        createDemoEvent();
-    } else if (!loadFromString(stored)) {
-        // A locked code has its password prompt up over the input screen
-        // (unlock navigates, cancel drops the key); anything else is dead.
-        if ($('password-overlay').style.display !== 'flex') clearLoadedCode();
-        return false;
+    if (saved.code === 'demo') {
+        loadDemo();
+        return true;
     }
-    state.previewReturnTo = 'input';
-    transitionTo('preview');
-    return true;
+    if (await loadFromString(saved.code)) return true;
+    // A locked code has its password prompt up over the input screen
+    // (unlock navigates, cancel drops the key); anything else is dead.
+    if (state.mode === 'input' && $('password-overlay').style.display !== 'flex') clearLoadedCode();
+    return false;
 }
+
+// Forget joined events and event keys that are past their time.
+joined.purge();
+eventKeys.purge().catch(() => {}); // no storage: there are no keys either
 
 // On page load. A code this tab loaded under the current hash is newer than
 // the hash itself (see LOADED_KEY), so it skips the hash load.
-if (!readLoadedCode() && loadFromHash()) {
-    state.previewReturnTo = 'input';
-    transitionTo('preview');
-} else if (new URLSearchParams(location.search).has('demo')) {
-    // Arriving from start.html "Use It Now" — go straight to demo
-    createDemoEvent();
-    persistLoadedCode('demo');
-    state.previewReturnTo = 'input';
-    transitionTo('preview');
-    // Clean URL without reload
-    history.replaceState(null, '', location.pathname);
-    lastHash = location.hash;
-} else if (!restoreLoadedEvent()) {
-    // On input screen by default — render draft list + pack hint
-    renderDraftList();
-    updateInputLayout();
-}
+(async function openAtLaunch() {
+    if (!readLoadedCode() && await loadFromHash()) return;
+    if (new URLSearchParams(location.search).has('demo')) {
+        // Arriving from start.html "Use It Now" — go straight to demo
+        loadDemo();
+        // Clean URL without reload
+        history.replaceState(null, '', location.pathname);
+        lastHash = location.hash;
+    } else if (!(await restoreLoadedEvent()) && state.mode === 'input') {
+        // On input screen by default — render draft list + pack hint
+        renderDraftList();
+        updateInputLayout();
+    }
+})();
+
+// From here on a file that fails to load is not one the app needs to start
+window.appStarted = true;
 
 // @standalone-strip-begin  (build-standalone.py and buildBundledHTML drop
 // everything up to the end marker: a standalone copy has no sw.js beside it)
@@ -956,8 +969,9 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
             if (reloading) return;
             // Never yank the page out from under a running performance —
             // defer the reload until the user is back on a shallow screen.
-            // Nor from under an editor with unsaved typing in it.
-            if (state.mode === 'live' || state.mode === 'practice' || isEditorScreen(state.mode)) {
+            // Nor from under an editor with unsaved typing in it, or a preview
+            // that would come back empty.
+            if (reloadLoses(state.mode)) {
                 pendingSwReload = true;
                 return;
             }

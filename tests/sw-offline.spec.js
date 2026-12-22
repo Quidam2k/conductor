@@ -23,6 +23,7 @@ const TYPES = {
 let server, base;
 const overrides = new Map(); // url path -> Buffer
 const gone = new Set(); // url paths that answer 404
+const asked = []; // url paths requested, in order
 let offline = false;
 
 function serve(req, res) {
@@ -30,6 +31,7 @@ function serve(req, res) {
     // The site lives at / and also at /conductor/, the GitHub Pages path.
     let p = decodeURIComponent(new URL(req.url, 'http://x').pathname).replace(/^\/conductor(?=\/)/, '');
     if (p.endsWith('/')) p += 'index.html';
+    asked.push(p);
     let body = overrides.get(p);
     if (!body) {
         const file = path.normalize(path.join(DOCS, p));
@@ -62,6 +64,7 @@ test.beforeEach(({ browserName }) => {
     test.skip(browserName !== 'chromium', 'SW cache semantics are checked on Chromium only');
     overrides.clear();
     gone.clear();
+    asked.length = 0;
     offline = false;
 });
 
@@ -151,15 +154,65 @@ test('a page from another build is not stored among this build\'s files', async 
     overrides.set('/index.html', Buffer.from(next)); // deployed, but its sw.js has not arrived yet
     for (let i = 0; i < 2; i++) {
         await page.goto('about:blank');
-        const fresh = page.waitForEvent('requestfinished', { timeout: 5000 }).catch(() => {});
+        asked.length = 0;
         await page.goto(base + '/index.html');
-        await fresh;
+        // The newer page did arrive, and there was time to store it
+        await expect.poll(() => asked.includes('/index.html')).toBe(true);
         await page.waitForTimeout(500);
     }
     expect(await cachedText(page, base + '/index.html')).not.toContain('v9999');
     await expect(page.locator('#app-version')).not.toHaveText('v9999');
     await context.close();
 });
+
+/** Deploy a next build and have the page look for it. */
+async function deployNext(page) {
+    const read = (f) => fs.readFileSync(path.join(DOCS, f), 'utf8');
+    overrides.set('/index.html', Buffer.from(read('index.html').replace(/(<span id="app-version">)v\d+/, '$1v9999')));
+    overrides.set('/sw.js', Buffer.from(read('sw.js').replace(/conductor-build-v\d+'/, "conductor-build-v9999'")));
+    await page.evaluate(() => navigator.serviceWorker.ready.then(r => r.update())).catch(() => {}); // it may reload
+}
+
+test('an icon that will not load does not hold a new build back', async ({ browser }) => {
+    const { context, page } = await installed(browser);
+    gone.add('/apple-touch-icon.png');
+    gone.add('/GUIDE.html');
+    await deployNext(page);
+    await expect(page.locator('#app-version')).toHaveText('v9999', { timeout: 15000 });
+    expect(await page.evaluate(() => caches.keys())).toEqual(['conductor-build-v9999']);
+    await context.close();
+});
+
+test('a new build with an app file missing is not installed', async ({ browser }) => {
+    const { context, page } = await installed(browser);
+    gone.add('/js/app-live.js');
+    asked.length = 0;
+    await deployNext(page);
+    await expect.poll(() => asked.includes('/js/app-live.js')).toBe(true);
+    await page.waitForTimeout(1000);
+    await page.goto('about:blank');
+    await page.goto(base + '/index.html');
+    await expect(page.locator('#app-version')).not.toHaveText('v9999');
+    expect(await cachedText(page, base + '/js/app-live.js')).not.toBeNull();
+    await context.close();
+});
+
+for (const [when, at] of [['the app page', '/index.html'], ['a single-file copy', '/conductor.html']]) {
+    test(`a script somebody else put in ${when} may fail without moving the page`, async ({ page }) => {
+        await page.goto(base + at);
+        await page.click('#btn-create');
+        await page.fill('#ed-title', 'Still here');
+        await page.evaluate(() => new Promise(resolve => {
+            const script = document.createElement('script');
+            script.src = '/not-ours/inject.js';
+            script.onerror = resolve;
+            document.head.appendChild(script);
+        }));
+        await page.waitForTimeout(500);
+        expect(new URL(page.url()).pathname).toBe(at);
+        await expect(page.locator('#ed-title')).toHaveValue('Still here');
+    });
+}
 
 // Builds up to v82 store the new page at once, before the new files.
 test('with an app file missing and no signal, the single-file copy opens with the same event', async ({ browser }) => {

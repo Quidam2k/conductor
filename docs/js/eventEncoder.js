@@ -589,7 +589,7 @@ function validateDraft(draft) {
             if (!isFinite(n)) warnings.push(label + ' had no time; set to 0:00.');
             a.offsetSeconds = isFinite(n) ? n : 0;
         }
-        for (const f of ['action', 'pack', 'cue', 'fallbackText']) {
+        for (const f of ['action', 'pack', 'cue', 'fallbackText', 'recordedFor']) {
             if (f in a) a[f] = asText(a[f]);
         }
         for (const f of ['countdown', 'audioAnnounce', 'freshTake']) {

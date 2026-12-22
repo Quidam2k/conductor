@@ -258,7 +258,15 @@ function checkPackManifest(manifest, installedIds = []) {
     for (const field of ['description', 'url']) {
         if (field in manifest && typeof manifest[field] !== 'string') delete manifest[field];
     }
+    setLeadWords(manifest, manifest.leadIn);
     return manifest;
+}
+
+/** Keep the words of a manifest's `prep-lead` recording; none kept = "Get ready to". */
+function setLeadWords(manifest, words) {
+    const leadIn = cleanLeadIn(words);
+    if (leadIn) manifest.leadIn = leadIn;
+    else delete manifest.leadIn;
 }
 
 // ─── IndexedDB helpers ──────────────────────────────────────────────────────
@@ -405,6 +413,9 @@ function createResourcePackManager() {
 
     /** @type {Map<string, {length: number, numberOfChannels: number}|null>} Cues with no room in memory → their size, once measured */
     const leftOut = new Map();
+
+    /** @type {Map<string, string|null>} Pack → the words its `prep-lead` was recorded for, once read */
+    const leadWords = new Map();
 
     /** Goes up whenever a pack's stored copy changes, so a load under way can tell */
     let generation = 0;
@@ -843,6 +854,7 @@ function createResourcePackManager() {
         if (!manifest) {
             return { packId, ok: false, reason: 'not-installed' };
         }
+        leadWords.set(packId, manifest.leadIn || null);
 
         const ctx = getAudioContext();
         if (!ctx) {
@@ -1033,7 +1045,27 @@ function createResourcePackManager() {
         const database = await ensureDB();
         const manifest = await idbGet(database, RPM_STORE_MANIFESTS, packId);
         if (!manifest || !manifest.cues) return [];
+        leadWords.set(packId, manifest.leadIn || null);
         return Object.keys(manifest.cues);
+    }
+
+    /**
+     * The words a pack's `prep-lead` was recorded for, or null for "Get ready
+     * to". Known once the pack is loaded or its cues are listed.
+     */
+    function getLeadWords(packId) {
+        return leadWords.get(packId) || null;
+    }
+
+    /**
+     * The words My Voice's `prep-lead` was recorded for.
+     * @returns {Promise<string|null>} null when there is no such recording
+     */
+    async function getOwnLeadWords() {
+        const database = await ensureDB();
+        const manifest = await idbGet(database, RPM_STORE_MANIFESTS, getSyntheticPackId());
+        if (!manifest || !manifest.cues || !('prep-lead' in manifest.cues)) return null;
+        return manifest.leadIn || DEFAULT_LEAD_IN;
     }
 
     /**
@@ -1182,14 +1214,15 @@ function createResourcePackManager() {
      * WAV-encodes the AudioBuffer, stores it in IDB, updates/creates the "My Voice" manifest.
      * @param {string} cueId - Suggested id
      * @param {AudioBuffer} audioBuffer
-     * @param {{overwrite?: boolean}} [options] - overwrite replaces a recording
-     *        this caller already owns. Otherwise a taken id (and the prep lead's)
-     *        gets -2, -3, ... so no recording is ever replaced by a new one.
+     * @param {{overwrite?: boolean, leadIn?: string}} [options] - overwrite replaces
+     *        a recording this caller already owns. Otherwise a taken id (and the prep
+     *        lead's) gets -2, -3, ... so no recording is ever replaced by a new one.
+     *        leadIn: for the prep lead, the words it says (default "Get ready to").
      * @returns {Promise<{manifest: Object, cueId: string}>} cueId is the id the
      *          recording was stored under.
      * @throws {Error} If encoding fails or no encodeAudioBufferToWav available.
      */
-    async function saveSyntheticCue(cueId, audioBuffer, { overwrite = false } = {}) {
+    async function saveSyntheticCue(cueId, audioBuffer, { overwrite = false, leadIn } = {}) {
         if (typeof encodeAudioBufferToWav === 'undefined') {
             throw new Error('saveSyntheticCue: encodeAudioBufferToWav not available (audioBake.js must load first)');
         }
@@ -1226,6 +1259,7 @@ function createResourcePackManager() {
                 }
             }
             manifest.cues[finalId] = 'voices/' + finalId + '.wav';
+            if (finalId === 'prep-lead') setLeadWords(manifest, leadIn);
 
             // Bump patch version
             const versionParts = (manifest.version || '1.0.0').split('.');
@@ -1237,6 +1271,7 @@ function createResourcePackManager() {
         };
         await committed;
         generation++; // a load under way must not bring the old sound back
+        leadWords.set(packId, manifest.leadIn || null);
 
         // Update cache
         _lastSyntheticManifest = JSON.parse(JSON.stringify(manifest));  // Deep copy
@@ -1622,6 +1657,7 @@ function createResourcePackManager() {
         getAudioContext,
         getPackInfo,
         getCueList,
+        getLeadWords,
         getPackEvents,
 
         // Pack export (any installed pack → zip)
@@ -1630,6 +1666,7 @@ function createResourcePackManager() {
         // Synthetic pack API
         getSyntheticPackId,
         getSyntheticCueCount,
+        getOwnLeadWords,
         generateCueId,
         saveSyntheticCue,
         deleteSyntheticCue,

@@ -22,12 +22,23 @@ function resetEditorState() {
         editingIndex: -1,
         expandedIndex: -1,
         draftId: null,
+        savedAt: null,          // lastModified of the draft as this tab last knew it
         repeatUntil: '',        // "YYYY-MM-DDTHH:MM" local, '' = no time bound
         repeatCount: null,      // total cycles incl. first, null = no count bound
         codaGapSeconds: null,
         defaultMode: 'cue',     // event-level default playback mode ('cue' | 'clip')
         leadIn: '',             // '' = "Get ready to"
         leadInAlone: false,
+        // The event this script belongs to, and its signature (app-events.js)
+        eventId: null,          // groups drafts on this phone; never leaves it
+        eventName: '',          // '' = made from the title at the first share
+        eventKey: null,         // public half of the event's key, once there is one
+        scriptId: null,
+        revision: null,         // of the last signed copy
+        signedStart: null,      // start time of the last signed copy
+        signing: 'on',          // 'on' | 'off' | 'old' (made before scripts were signed)
+        note: '',               // a line shown on Step 1
+        copiedDescription: '',  // came from another script, so not typed here
     };
 }
 
@@ -91,6 +102,8 @@ function initEditorInfo() {
     updateRepeatNote();
 
     $('ed-info-error').textContent = '';
+    $('ed-event-note').textContent = ed.note || '';
+    $('ed-event-note').style.display = ed.note ? '' : 'none';
 }
 
 /**
@@ -194,7 +207,8 @@ function updateRepeatNote() {
 }
 
 function step1HasText() {
-    return !!($('ed-title').value.trim() || $('ed-description').value.trim());
+    const description = $('ed-description').value.trim();
+    return !!($('ed-title').value.trim() || (description && description !== state.editor.copiedDescription));
 }
 
 /** Copy Step 1 as typed, unchecked, into the editor state, for a draft. */
@@ -384,15 +398,21 @@ function createPrepLeadCard() {
     card.className = 'ed-prep-lead-card';
     card.dataset.index = '-1';
     card.innerHTML = recordingBlockHtml(-1, 'prep-lead', null);
-    const section = card.querySelector('.ed-recording-section');
-    (async () => {
-        try {
-            const buf = await packManager.getCueAudioData(
-                packManager.getSyntheticPackId(), 'prep-lead');
-            if (buf) updateRecordingSectionState(section, 'recorded');
-        } catch { /* IDB unavailable — leave idle */ }
-    })();
+    showLeadRecording(card.querySelector('.ed-recording-section'));
     return card;
+}
+
+/** Show the prep lead's recording, if there is one, and for which words it is. */
+async function showLeadRecording(section) {
+    const words = await packManager.getOwnLeadWords().catch(() => null); // no storage: leave idle
+    if (!words) return;
+    const fits = sameLeadIn(words, state.editor.leadIn);
+    section.dataset.titleRecorded = fits ? '🎤 Prep Lead Recorded ✓' : '🎤 Record the Prep Lead again';
+    section.querySelector('.ed-recording-state-recorded .ed-recording-hint').textContent = fits
+        ? 'Play checks the saved prep lead on this device.'
+        : 'Recorded for: “' + words + '”. This event says “' + (cleanLeadIn(state.editor.leadIn) || DEFAULT_LEAD_IN)
+            + '”, so the robot voice says it until you record it again.';
+    updateRecordingSectionState(section, 'recorded');
 }
 
 function formatOffset(totalSec) {
@@ -417,6 +437,16 @@ function createActionCard(action, index) {
         <button class="ed-btn-icon ed-btn-delete" title="Delete">&#10005;</button>
     `;
     card.appendChild(header);
+
+    if (takeSaysOldWords(action)) {
+        const note = document.createElement('div');
+        note.className = 'ed-stale-take';
+        note.innerHTML = `
+            <span>Your recording may still say the old words.</span>
+            <button type="button" class="btn-outline btn-small ed-btn-record-again">🎤 Record again</button>
+        `;
+        card.appendChild(note);
+    }
 
     // Show edit form if this card is being edited
     if (state.editor.editingIndex === index) {
@@ -632,10 +662,55 @@ function createActionEditForm(action, index) {
     return form;
 }
 
+/** Fill a select: a first choice with no value, then [value, label] pairs. */
+function fillSelect(select, none, choices, chosen) {
+    select.innerHTML = '';
+    for (const [value, label] of [['', none], ...choices]) {
+        const opt = document.createElement('option');
+        opt.value = value;
+        opt.textContent = label;
+        select.appendChild(opt);
+    }
+    select.value = chosen;
+}
+
+/**
+ * Show a step's pack and cue in its form, and offer the others. What the step
+ * has is there from the start and stays, on this phone or not: Save reads the
+ * form, and must not drop it.
+ */
 async function populatePackDropdown(form, action) {
     const packSelect = form.querySelector('.ed-pack-select');
     const cueSelect = form.querySelector('.ed-cue-select');
     const fallbackInput = form.querySelector('.ed-fallback-text');
+    const NO_PACK = 'None (spoken by the phone)';
+    const own = action.pack || '';
+    fillSelect(packSelect, NO_PACK, own ? [[own, own]] : [], own);
+    const ttsHint = form.querySelector('.ed-tts-hint');
+    let cues = null;
+    if (own) {
+        cues = populateCueDropdown(cueSelect, own, action.cue);
+        cueSelect.style.display = '';
+        fallbackInput.style.display = '';
+        if (ttsHint) ttsHint.style.display = 'none';
+    }
+
+    // Wire pack change → populate cues
+    packSelect.onchange = async () => {
+        const packId = packSelect.value;
+        if (!packId) {
+            cueSelect.style.display = 'none';
+            fallbackInput.style.display = 'none';
+            fillSelect(cueSelect, 'Select a cue...', [], '');
+            cueSelect.dataset.pack = '';
+            if (ttsHint) ttsHint.style.display = '';
+            return;
+        }
+        await populateCueDropdown(cueSelect, packId, packId === own ? action.cue : null);
+        cueSelect.style.display = '';
+        fallbackInput.style.display = '';
+        if (ttsHint) ttsHint.style.display = 'none';
+    };
 
     try {
         const packs = await packManager.listPacks();
@@ -643,53 +718,23 @@ async function populatePackDropdown(form, action) {
         // U2: "My Voice" isn't a pre-made pack — it's record-on-the-fly. Label it
         // so that's obvious, and float it to the top of the list.
         packs.sort((a, b) => (a.id === syntheticId ? -1 : b.id === syntheticId ? 1 : 0));
-        for (const pack of packs) {
-            const opt = document.createElement('option');
-            opt.value = pack.id;
-            opt.textContent = pack.id === syntheticId ? '🎤 My Voice (record your own cues)' : pack.name;
-            if (action.pack === pack.id) opt.selected = true;
-            packSelect.appendChild(opt);
-        }
-
-        // If action already has a pack, show cue dropdown
-        if (action.pack) {
-            await populateCueDropdown(cueSelect, action.pack, action.cue);
-            cueSelect.style.display = '';
-            fallbackInput.style.display = '';
-        }
-    } catch { /* IDB not available — leave default */ }
-
-    // Wire pack change → populate cues
-    const ttsHint = form.querySelector('.ed-tts-hint');
-
-    packSelect.addEventListener('change', async () => {
-        const packId = packSelect.value;
-        if (!packId) {
-            cueSelect.style.display = 'none';
-            fallbackInput.style.display = 'none';
-            cueSelect.innerHTML = '<option value="">Select a cue...</option>';
-            if (ttsHint) ttsHint.style.display = '';
-            return;
-        }
-        await populateCueDropdown(cueSelect, packId, null);
-        cueSelect.style.display = '';
-        fallbackInput.style.display = '';
-        if (ttsHint) ttsHint.style.display = 'none';
-    });
-
-    if (action.pack && ttsHint) ttsHint.style.display = 'none';
+        const choices = packs.map(p => [p.id, p.id === syntheticId ? '🎤 My Voice (record your own cues)' : p.name]);
+        if (own && !packs.some(p => p.id === own)) choices.unshift([own, 'Voice pack not on this phone (' + own + ')']);
+        fillSelect(packSelect, NO_PACK, choices, packSelect.value);
+    } catch { /* IDB not available — leave what the step has */ }
+    await cues;
 }
 
 async function populateCueDropdown(cueSelect, packId, selectedCue) {
-    cueSelect.innerHTML = '<option value="">Select a cue...</option>';
-    const cues = await packManager.getCueList(packId);
-    for (const cueId of cues) {
-        const opt = document.createElement('option');
-        opt.value = cueId;
-        opt.textContent = cueId;
-        if (cueId === selectedCue) opt.selected = true;
-        cueSelect.appendChild(opt);
-    }
+    const NO_CUE = 'Select a cue...';
+    const own = selectedCue || '';
+    cueSelect.dataset.pack = packId;
+    fillSelect(cueSelect, NO_CUE, own ? [[own, own]] : [], own);
+    const cues = await packManager.getCueList(packId).catch(() => []);
+    if (cueSelect.dataset.pack !== packId) return; // another pack was picked meanwhile
+    const choices = cues.map(id => [id, id]);
+    if (own && !cues.includes(own)) choices.unshift([own, own + ' (not on this phone)']);
+    fillSelect(cueSelect, NO_CUE, choices, cueSelect.value);
 }
 
 // Per-block recorder state tracking. Keyed by "<actionIndex>:<cueKind>" —
@@ -751,17 +796,45 @@ function updateRecordingSectionState(section, state, errorMsg = '') {
     }
 }
 
+/** True if a saved draft other than the one being edited plays this My Voice cue. */
+async function cueInAnotherDraft(cueId) {
+    const editor = state.editor;
+    if (editor.saving) await editor.saving.catch(() => {}); // a new draft gets its id
+    const packId = packManager.getSyntheticPackId();
+    try {
+        return (await draftManager.listDrafts()).some(d => d.id !== editor.draftId
+            && (d.actions || []).some(a => a && a.pack === packId && a.cue === cueId));
+    } catch (e) {
+        return true; // cannot tell, so do not replace it
+    }
+}
+
 /**
- * Store a take for a timeline row and point the row's cue at it. A row that
- * already owns a recording replaces it; a "fresh take" row never does, because
- * the cue it has may be shared with other rows.
+ * Store a take for a timeline row and point the row's cue at it. It replaces
+ * the recording the row has only if nothing else would lose that one: no row
+ * with other words and no other draft plays it, and this is no "fresh take".
+ * Otherwise it is stored beside it. Rows with the same words go on sharing.
+ * @param {Object} action
+ * @param {AudioBuffer} audioBuffer
+ * @param {string} [words] - what was said, if the row does not have that text yet
  */
-async function saveTake(action, audioBuffer) {
-    const own = !action.freshTake && action.pack === packManager.getSyntheticPackId()
-        && action.cue && action.cue !== 'prep-lead';
+async function saveTake(action, audioBuffer, words = action.action) {
+    const packId = packManager.getSyntheticPackId();
+    const old = (action.pack === packId && action.cue !== 'prep-lead' && action.cue) || null;
+    const elsewhere = !!old && await cueInAnotherDraft(old);
+    const sharing = state.editor.actions.filter(a => old && a !== action && a.pack === packId && a.cue === old);
+    const sameWords = sharing.filter(a => normalizeCueText(a.action) === normalizeCueText(words));
+    const replace = !!old && !action.freshTake && !elsewhere && sameWords.length === sharing.length;
     const { cueId } = await packManager.saveSyntheticCue(
-        own ? action.cue : packManager.generateCueId(action.action), audioBuffer, { overwrite: !!own });
-    action.cue = cueId;
+        replace ? old : packManager.generateCueId(words), audioBuffer, { overwrite: replace });
+    const follow = sameWords.filter(a => replace || !(action.freshTake || a.freshTake));
+    for (const a of [action, ...follow]) Object.assign(a, { pack: packId, cue: cueId, recordedFor: words });
+}
+
+/** True if the row was renamed after its own-voice take was made. */
+function takeSaysOldWords(action) {
+    return !!(action.cue && action.recordedFor && action.pack === packManager.getSyntheticPackId())
+        && normalizeCueText(action.recordedFor) !== normalizeCueText(action.action);
 }
 
 /**

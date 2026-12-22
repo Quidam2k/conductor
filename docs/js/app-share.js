@@ -53,14 +53,30 @@ function timingWarningMessage(pairs) {
         + `space them out.\n\nContinue anyway?`;
 }
 
+/** True if "Say only this" can play the author's own recording of those words. */
+function ownLeadPlays(ed) {
+    return !!(ed.leadInAlone && ed.ownLead) && sameLeadIn(ed.ownLead, ed.leadIn);
+}
+
+/** Build state.event from the editor, and remember that this phone made it. */
 function finalizeEditorEvent() {
-    const ed = state.editor;
+    state.event = buildEditorEvent(state.editor);
+    ownShare = { event: state.event, editor: state.editor };
+}
+
+/**
+ * The event an editor state describes. The same content always gives the same
+ * event, so sharing it again unchanged is not a new version of it.
+ * @throws {Error} with a sentence for the author when it cannot be played
+ */
+function buildEditorEvent(ed) {
     // Defensive: the runtime maps actions in array order and assumes sorted.
     ed.actions.sort((a, b) => a.offsetSeconds - b.offsetSeconds);
     const startUTC = localDateTimeToUTC(ed.startDateTime, ed.timezone);
     const startMs = new Date(startUTC).getTime();
 
-    const timeline = ed.actions.map(a => createTimelineAction({
+    const timeline = ed.actions.map((a, i) => createTimelineAction({
+        id: 's' + (i + 1),
         time: new Date(startMs + a.offsetSeconds * 1000).toISOString(),
         action: a.action,
         style: a.style,
@@ -88,7 +104,7 @@ function finalizeEditorEvent() {
 
     // "Say only this": a step with no recording still has to name the voice
     // pack, or the recorded lead-in would not be found for it
-    if (ed.leadInAlone && ed.ownLead) {
+    if (ownLeadPlays(ed)) {
         for (const step of timeline) {
             if (!step.pack) step.pack = packManager.getSyntheticPackId();
         }
@@ -118,7 +134,7 @@ function finalizeEditorEvent() {
     const evt = embeddedEventToEvent(validateLocalEvent(embedded));
     const run = expandRepeats(evt);
     if (run.repeatTruncated) throw new Error(repeatCapMessage(run.endTime));
-    state.event = evt;
+    return evt;
 }
 
 function renderEditorReview() {
@@ -175,6 +191,8 @@ function renderEditorReview() {
         list.appendChild(li);
     }
 
+    drawEventParts();
+
     // Show/hide Web Share button
     if (navigator.share) {
         $('btn-web-share').style.display = '';
@@ -189,7 +207,7 @@ function renderEditorReview() {
         }
     }
     // With "Say only this", the lead-in alone makes the voice pack needed
-    if (state.editor.leadInAlone && state.editor.ownLead) usedVoiceCues.add('prep-lead');
+    if (ownLeadPlays(state.editor)) usedVoiceCues.add('prep-lead');
     const voiceCard = $('ed-voice-share-card');
     if (usedVoiceCues.size > 0) {
         $('ed-voice-share-count').textContent = usedVoiceCues.size + ' recorded ' +
@@ -202,10 +220,10 @@ function renderEditorReview() {
     // URL length warning
     try {
         const encoded = encodeEvent(evt);
-        const fullUrl = shareBaseUrl() + '#' + encoded;
-        if (fullUrl.length > 2000) {
-            $('share-feedback').textContent = fullUrl.length > MAX_QR_BYTES
-                ? 'This link is too long for a reliable QR code. Use Copy Link.'
+        const length = (shareBaseUrl() + '#' + encoded).length + (signsShare(ownShare) ? SIGNATURE_LINK_CHARS : 0);
+        if (length > 2000) {
+            $('share-feedback').textContent = length > MAX_QR_BYTES
+                ? 'This link is too long for a still QR code. Share QR Code shows a moving one instead.'
                 : 'Long URL — "Copy Event Code" recommended over link sharing.';
             $('share-feedback').style.color = 'var(--accent-gold)';
             $('share-feedback').style.opacity = '1';
@@ -220,12 +238,12 @@ function renderEditorReview() {
 // Sharing Functions
 // ═══════════════════════════════════════════════════════════════════════════
 
-function showShareFeedback(msg) {
+function showShareFeedback(msg, ms = 2500) {
     const el = $('share-feedback');
     el.style.color = '';
     el.textContent = msg;
     el.style.opacity = '1';
-    setTimeout(() => { el.style.opacity = '0'; }, 2500);
+    setTimeout(() => { el.style.opacity = '0'; }, ms);
 }
 
 function sanitizeFilename(name) {
@@ -253,9 +271,14 @@ function sharePasswordProblem(msg, focusEl) {
         if (focusEl) focusEl.focus();
         return;
     }
+    tellPerson('Password protect is on for this event. ' + msg);
+}
+
+/** A dialog with nothing to choose. */
+function tellPerson(msg) {
     const no = $('app-confirm-no');
     no.style.display = 'none';
-    askConfirm('Password protect is on for this event. ' + msg).then(() => { no.style.display = ''; });
+    return askConfirm(msg).then(() => { no.style.display = ''; });
 }
 
 /**
@@ -301,29 +324,29 @@ async function getShareEncoded() {
     // An event this phone unlocked travels on as the identical locked code.
     // Checked first: it wins over a password box left ticked from an earlier
     // editor session, which belongs to a different event.
-    if (isUnlockedProtectedEvent()) return state.protectedSource.code;
-    const plain = encodeEvent(state.event);
-    if (!state.sharePassword) return plain;
+    if (isUnlockedProtectedEvent()) return state.codeSource.lockedCode;
+    const plain = await shareText();
+    if (!state.sharePassword) return encodeText(plain);
     // Locking takes a noticeable moment and gives a different code each time,
     // so one event + password is locked once: the QR, the link and the file
     // then all carry the same code, and presses made at once share the work.
     const password = state.sharePassword;
     const cached = state.shareCache;
     if (cached && cached.plain === plain && cached.password === password) return cached.promise;
-    const entry = { plain, password, promise: encodeEventEncrypted(state.event, password) };
+    const entry = { plain, password, promise: encodeTextEncrypted(plain, password) };
     state.shareCache = entry;
     entry.promise.catch(() => { if (state.shareCache === entry) state.shareCache = null; });
     return entry.promise;
 }
 
 /**
- * True while the current event is the very object setProtectedEvent() made
- * (or its restarted copy). An event built in the editor is always a new
- * object, so it never matches: it is protected only if its author ticks the
- * password box on the review step.
+ * True while the current event came from a locked code (or is the restarted
+ * copy of one). An event built in the editor never does: it is protected only
+ * if its author ticks the password box on the review step.
  */
 function isUnlockedProtectedEvent() {
-    return !!(state.event && state.protectedSource && state.protectedSource.event === state.event);
+    const code = currentCode();
+    return !!(code && code.lockedCode);
 }
 
 /** True when what the share buttons send right now is password-protected. */
@@ -344,32 +367,53 @@ function shareMeta() {
             filename: 'conductor-event.html',
         };
     }
+    const { title, description } = sharedThing();
     return {
-        title: state.event.title,
-        text: state.event.description || 'Join this Conductor event!',
-        filename: sanitizeFilename(state.event.title) + '.html',
+        title,
+        text: description || 'Join this Conductor event!',
+        filename: sanitizeFilename(title) + '.html',
     };
 }
 
+/**
+ * What every share button starts with: any question first (readyToShare), then
+ * the code. Null when the person went back or it cannot be shared; they know.
+ * @returns {Promise<string|null>}
+ */
+async function encodedToShare() {
+    if (!state.event || !validateSharePassword()) return null;
+    try {
+        if (!(await readyToShare())) return null;
+        return await getShareEncoded();
+    } catch (e) {
+        const msg = 'Could not share this. ' + e.message;
+        if (state.mode === 'editor-review') showShareFeedback(msg, 8000);
+        else tellPerson(msg);
+        return null;
+    } finally {
+        drawEventParts();
+    }
+}
+
 async function copyEventCode() {
-    if (!validateSharePassword()) return;
-    const encoded = await getShareEncoded();
+    const encoded = await encodedToShare();
+    if (!encoded) return;
     const ok = await copyToClipboard(encoded);
     showShareFeedback(ok ? 'Event code copied!' : 'Copy failed — try again.');
 }
 
 async function copyShareableLink() {
-    if (!validateSharePassword()) return;
-    const encoded = await getShareEncoded();
+    const encoded = await encodedToShare();
+    if (!encoded) return;
     const url = shareBaseUrl() + '#' + encoded;
     const ok = await copyToClipboard(url);
     showShareFeedback(ok ? 'Link copied!' : 'Copy failed — try again.');
 }
 
 async function webShareEvent() {
-    if (!state.event || !validateSharePassword()) return;
+    const encoded = await encodedToShare();
+    if (!encoded) return;
     try {
-        const encoded = await getShareEncoded();
         const url = shareBaseUrl() + '#' + encoded;
         const meta = shareMeta();
         await navigator.share({ title: meta.title, text: meta.text, url: url });
@@ -467,13 +511,28 @@ async function shareVoicePackZip(triggerBtn) {
     }
 }
 
+/**
+ * A shared file is this page plus the stored scripts. Once an update is in,
+ * those are the next build's, so the two must not go into one file.
+ * @returns {boolean} true if the person was told to load the update first
+ */
+function updateBlocksFile() {
+    if (!pendingSwReload && !state.swUpdateWaiting) return false;
+    pendingSwReload = true; // Home then loads it
+    tellPerson('Conductor has an update waiting. '
+        + (state.mode === 'input' ? 'Reload this page first' : 'Go to Home first') + ', then share the file.');
+    return true;
+}
+
 async function shareBundleFile(includeEvent, triggerBtn) {
-    if (includeEvent && !validateSharePassword()) return;
+    if (updateBlocksFile()) return;
+    const encoded = includeEvent ? await encodedToShare() : null;
+    if (includeEvent && !encoded) return;
     const origText = triggerBtn ? triggerBtn.textContent : '';
     if (triggerBtn) { triggerBtn.disabled = true; triggerBtn.textContent = 'Preparing...'; }
     try {
-        const encoded = includeEvent ? await getShareEncoded() : null;
         const html = await buildBundledHTML(encoded);
+        if (updateBlocksFile()) return; // it came in meanwhile
         const filename = includeEvent && state.event ? shareMeta().filename : 'conductor.html';
         const file = new File([html], filename, { type: 'text/html' });
 
