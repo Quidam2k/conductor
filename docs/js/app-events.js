@@ -528,10 +528,7 @@ function playMovingCode(canvas, encoded, wanted) {
 
 for (const id of ['btn-show-qr', 'btn-share-qr-preview', 'btn-share-qr-practice', 'btn-share-qr-live']) {
     const button = $(id);
-    button.addEventListener('click', (e) => {
-        e.stopImmediatePropagation(); // app-start.js opens it without asking or choosing
-        openShareOverlay(button);
-    });
+    button.addEventListener('click', () => openShareOverlay(button));
 }
 
 // ═══════════════════════════════════════════════════════════════════════════

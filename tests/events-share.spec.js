@@ -183,6 +183,30 @@ test('the overlay signs too, shows the badge, and can switch to unsigned', async
     expect((await h.openShared(page, await page.evaluate(() => getShareEncoded()))).state).toBe('unsigned');
 });
 
+test('one press on a share button opens the overlay once', async ({ page }) => {
+    await page.addInitScript(() => {
+        window.__listeners = {};
+        const real = EventTarget.prototype.addEventListener;
+        EventTarget.prototype.addEventListener = function (type, ...rest) {
+            if (type === 'click' && this.id) window.__listeners[this.id] = (window.__listeners[this.id] || 0) + 1;
+            return real.call(this, type, ...rest);
+        };
+    });
+    await h.goHome(page);
+    const ids = ['btn-show-qr', 'btn-share-qr-preview', 'btn-share-qr-practice', 'btn-share-qr-live'];
+    expect(await page.evaluate((ids) => ids.map(id => window.__listeners[id]), ids)).toEqual([1, 1, 1, 1]);
+
+    await h.newScript(page, { title: 'Once' });
+    await page.evaluate(() => {
+        window.__opened = 0;
+        const real = showQRDisplay;
+        window.showQRDisplay = () => { window.__opened++; return real(); };
+    });
+    await page.click('#btn-show-qr');
+    await expect(page.locator('#qr-display-overlay')).toBeVisible();
+    expect(await page.evaluate(() => window.__opened)).toBe(1);
+});
+
 test('going back from the past-start question leaves the overlay closed', async ({ page }) => {
     await h.newScript(page, { title: 'Too late', minutes: -60 });
     await page.click('#btn-show-qr');

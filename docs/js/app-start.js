@@ -614,9 +614,6 @@ $('btn-qr-beam-smaller').addEventListener('click', () => {
     startBeamLoop();
 });
 
-$('btn-show-qr').addEventListener('click', showQRDisplay);
-$('btn-share-qr-preview').addEventListener('click', showQRDisplay);
-$('btn-share-qr-practice').addEventListener('click', showQRDisplay);
 $('btn-qr-display-close').addEventListener('click', closeQRDisplay);
 $('btn-qr-display-copy-link').addEventListener('click', async () => {
     const encoded = await getShareEncoded();
