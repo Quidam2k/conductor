@@ -65,8 +65,26 @@ These optional headers set event-level defaults:
 | `Repeat` | Loop the whole sequence a fixed number of times, total (2 to 1000) | `Repeat: 3` |
 | `Coda` | Rest in whole seconds between repeats (default: 4; `0` = no rest). Used with `RepeatUntil` or `Repeat` | `Coda: 10` |
 | `Mode` | Playback mode for the whole event: `cue` (default) or `clip` | `Mode: clip` |
+| `Lead-in` | Words spoken before each step's name, in place of "Get ready to" (at most 40 characters) | `Lead-in: Hup` |
+| `Lead-in only` | `yes` speaks the lead-in by itself, without the step's name (default `no`) | `Lead-in only: yes` |
 
 Per-action tags (below) override these event-level defaults.
+
+### The spoken warning (`Lead-in`)
+
+Before each step the app says "Get ready to" and the step's name. Set your own
+words with `Lead-in:`. It can be very short, even one syllable your crowd knows
+by ear:
+
+| Headers | What is spoken before "Wave left" |
+|---------|-----------------------------------|
+| (none) | "Get ready to wave left" |
+| `Lead-in: Hup` | "Hup wave left" |
+| `Lead-in: Hup` and `Lead-in only: yes` | "Hup" |
+
+A resource pack's `prep-lead` recording is used in place of these words when
+there is one. Clip steps have no warning. Versions of the app from before this
+setting say "Get ready to".
 
 ### Playback mode: cue vs clip
 
