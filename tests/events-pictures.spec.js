@@ -19,13 +19,13 @@ test('of the review step, share choices, key panel and draft list', async ({ pag
     await h.threeScripts(page);
     await save('review-before-first-share', '#review-event');
     await h.copyCode(page);
-    await expect(page.locator('#review-event .ev-pair')).toHaveCount(2, { timeout: 20000 });
+    await expect(page.locator('#review-event .code-badge-pair')).toHaveCount(2, { timeout: 20000 });
     await save('review-after-share', '#review-event');
     await h.unsignedBox(page).check();
     await save('review-unsigned', '#review-event');
     await h.unsignedBox(page).uncheck();
     await page.click('#btn-show-qr');
-    await expect(page.locator('#share-event .ev-pair')).toHaveCount(2, { timeout: 20000 });
+    await expect(page.locator('#share-event .code-badge-pair')).toHaveCount(2, { timeout: 20000 });
     await save('share-choices', '#share-choices');
     await page.locator('#share-choices').getByLabel('The whole event: 3 scripts').check();
     await expect(page.locator('#qr-display-title')).toHaveText('Red role');

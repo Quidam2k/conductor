@@ -1024,8 +1024,6 @@
         .ev-choice-list input { width:20px; height:20px; flex:none; }
         .ev-choice-list span, .ev-card p, .ev-card h3 { min-width:0; overflow-wrap:anywhere; }
         .ev-name { font-size:18px; font-weight:600; }
-        .ev-badge { font-size:18px; line-height:1.9; }
-        .ev-pair { padding:4px 10px; border-radius:var(--radius-sm); font-weight:700; -webkit-box-decoration-break:clone; box-decoration-break:clone; }
         .ev-announce { color:var(--accent-gold); }
         .ev-signed { display:flex; flex-direction:column; gap:4px; }
         .ev-buttons { display:flex; flex-wrap:wrap; gap:8px; }
@@ -1788,7 +1786,7 @@
                 <p class="ev-line" role="status"></p>
                 <div class="ev-signed">
                     <p class="ev-name"></p>
-                    <p class="ev-badge" role="status" aria-label="Badge"></p>
+                    <p class="ev-badge code-badge" role="status" aria-label="Badge"></p>
                     <p class="ev-announce">Announce these four words where people already trust you.</p>
                 </div>
                 <div class="ev-name-field">
@@ -1869,7 +1867,7 @@
                 <p class="ev-line" role="status"></p>
                 <div class="ev-signed">
                     <p class="ev-name"></p>
-                    <p class="ev-badge" role="status" aria-label="Badge"></p>
+                    <p class="ev-badge code-badge" role="status" aria-label="Badge"></p>
                     <p class="ev-announce">Announce these four words where people already trust you.</p>
                 </div>
                 <div class="ev-name-field">
@@ -1929,7 +1927,7 @@
     <div id="event-key-body" class="ek-body">
         <section id="ek-current" class="ev-card" aria-labelledby="ek-name">
             <h3 id="ek-name" class="ev-name" tabindex="-1"></h3>
-            <p id="ek-badge" class="ev-badge" role="status" aria-label="Badge"></p>
+            <p id="ek-badge" class="ev-badge code-badge" role="status" aria-label="Badge"></p>
             <p>Announce these four words where people already trust you.</p>
             <p id="ek-expiry"></p>
             <label class="pwd-toggle"><input type="checkbox" id="ek-keep"> Keep this key longer</label>

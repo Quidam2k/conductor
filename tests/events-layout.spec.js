@@ -41,11 +41,11 @@ test.describe('320 px wide, largest text', () => {
         await h.finishScript(page, { title: 'Blue role' });
         expect(await sideways(page, '#screen-editor-review .content'), 'review before').toEqual([]);
         await h.copyCode(page);
-        await expect(page.locator('#review-event .ev-pair')).toHaveCount(2, { timeout: 20000 });
+        await expect(page.locator('#review-event .code-badge-pair')).toHaveCount(2, { timeout: 20000 });
         expect(await sideways(page, '#screen-editor-review .content'), 'review after').toEqual([]);
 
         await page.click('#btn-show-qr');
-        await expect(page.locator('#share-event .ev-pair')).toHaveCount(2, { timeout: 20000 });
+        await expect(page.locator('#share-event .code-badge-pair')).toHaveCount(2, { timeout: 20000 });
         expect(await sideways(page, '#share-choices'), 'share choices').toEqual([]);
         expect(await sideways(page, '#share-event'), 'share card').toEqual([]);
         await page.click('#btn-qr-display-close');
@@ -115,4 +115,26 @@ test('everything has a name and can be reached by keyboard', async ({ page }) =>
     await page.keyboard.press('Escape');
     await expect(page.locator('#qr-display-overlay')).toBeHidden();
     await expect(page.locator('#btn-show-qr')).toBeFocused();
+});
+
+test('the badge looks and reads the same to the organizer and to whoever opens the code', async ({ page }) => {
+    await h.catchShares(page);
+    await h.goHome(page);
+    await h.newScript(page, { title: 'Red role' });
+    const code = await h.copyCode(page);
+    const drawn = async (selector) => {
+        const badge = page.locator(selector);
+        await expect(badge.locator('.code-badge-pair')).toHaveCount(2, { timeout: 20000 });
+        return badge.evaluate(el => ({
+            html: el.innerHTML,
+            pairs: [...el.querySelectorAll('.code-badge-pair')].map(p => {
+                const { fontSize, padding, borderRadius, color, backgroundColor } = getComputedStyle(p);
+                return [p.textContent, fontSize, padding, borderRadius, color, backgroundColor];
+            }),
+        }));
+    };
+    const made = await drawn('#review-event .ev-badge');
+    await page.evaluate((c) => { location.hash = c; }, code);
+    await h.onScreen(page, 'screen-preview');
+    expect(await drawn('#code-status .code-badge')).toEqual(made);
 });

@@ -403,26 +403,6 @@ function drawSignatureCard(box, own, info, scriptCount) {
     show('delete-key', signing === 'off' && !!info);
 }
 
-/** Badge words on their colours; "Working out the badge..." until they are known. */
-function drawBadge(el, { name, key }) {
-    const id = key + ' ' + name;
-    if (el.badgeOf === id) return;
-    el.badgeOf = id;
-    el.textContent = 'Working out the badge…';
-    getBadge(name, key).then(badge => {
-        if (el.badgeOf !== id) return;
-        el.textContent = '';
-        badge.pairs.forEach((pair, i) => {
-            const span = document.createElement('span');
-            span.className = 'ev-pair';
-            span.style.background = pair.color;
-            span.style.color = BADGE_INK;
-            span.textContent = pair.text;
-            el.append(...(i ? [', ', span] : [span]));
-        });
-    }, () => { el.badgeOf = null; el.textContent = 'The badge could not be worked out.'; });
-}
-
 /** Turn signing on or off for this script, and for the rest of its event. */
 async function setSigning(editor, signing) {
     if (editor.eventId) await updateEvent(editor, { signing });

@@ -175,7 +175,7 @@ test('the overlay signs too, shows the badge, and can switch to unsigned', async
     await expect(page.locator('#qr-display-overlay')).toBeVisible();
     const shared = page.locator('#share-event');
     await expect(shared.locator('.ev-line')).toContainText('This phone keeps a key that shows it made this event.');
-    await expect(shared.locator('.ev-pair')).toHaveCount(2, { timeout: 20000 });
+    await expect(shared.locator('.code-badge-pair')).toHaveCount(2, { timeout: 20000 });
     expect((await h.openShared(page, await page.evaluate(() => getShareEncoded()))).state).toBe('signed');
 
     await shared.getByLabel('Share unsigned').check();
