@@ -68,6 +68,9 @@ function createAudioService() {
      */
     let resourcePackHasCue = null;
 
+    /** @type {function(string): string|null} packId → the words its `prep-lead` says; null = "Get ready to" */
+    let leadWordsOf = () => null;
+
     /**
      * True while a pre-baked <audio> track is carrying all Web-Audio cues
      * (countdown beeps, trigger beeps, pack voice clips) for the event. When
@@ -491,6 +494,10 @@ function createAudioService() {
         }
         return lead + ' ' + String(action.fallbackText || action.action || '').toLowerCase();
     }
+    /** True if a pack's recorded lead says the words this event warns with. */
+    function leadFits(packId, eventDefaults) {
+        return sameLeadIn(leadWordsOf(packId), eventDefaults.leadIn);
+    }
     /**
      * Late-join stand-in when the full notice can't fit before the trigger. A
      * custom lead-in is already the short form.
@@ -535,12 +542,13 @@ function createAudioService() {
 
     /**
      * The recordings that make up a step's warning: the pack's `prep-lead`,
-     * then the clip of each step in the group. Null when they are not here, and
-     * the notice line is said instead.
+     * then the clip of each step in the group. Null when they are not here, or
+     * the lead says other words than the event asks for, and the notice line is
+     * said instead.
      * @param {function(TimelineAction): string|null} [cueOf] - which clip a step plays
      */
     function noticeClips(action, meta, eventDefaults, hasCue, cueOf = (a) => effectiveCue(a, hasCue)) {
-        if (!action.pack || !hasCue || !hasCue(action.pack, 'prep-lead')) return null;
+        if (!action.pack || !hasCue || !hasCue(action.pack, 'prep-lead') || !leadFits(action.pack, eventDefaults)) return null;
         const leadInAlone = eventDefaults.leadInAlone === true;
         const members = leadInAlone ? []
             : (meta && meta.groupMembers) ? meta.groupMembers : [action];
@@ -739,7 +747,8 @@ function createAudioService() {
             // at cumulative offsets with a small gap. Stitching means enumerated
             // preps finally bake — v55's leader-only notice-<cue> compromise
             // (and the notice-<cue> concept itself) is gone. Rules: emit only if
-            // the leader's pack has `prep-lead` AND ≥1 member cue clip exists;
+            // the leader's pack has a `prep-lead` with this event's words (see
+            // leadFits) AND ≥1 member cue clip exists;
             // members with missing clips are skipped. Otherwise the robot
             // voice's "Get ready to…" line is baked instead (same early-start
             // rule); with no robot buffer either, nothing is baked and the live
@@ -897,7 +906,7 @@ function createAudioService() {
                 // Screen-on the lead can't be stitched to the step names, so the
                 // recording plays live only when it is the whole notice.
                 if ((bakedActive || eventDefaults.leadInAlone === true) && action.pack &&
-                    playPackCue('prep-lead', action.pack, speedMultiplier)) {
+                    leadFits(action.pack, eventDefaults) && playPackCue('prep-lead', action.pack, speedMultiplier)) {
                     noticeResult = `notice-pack: "${action.cue || 'random'}"`;
                 } else {
                     // No recorded prep: the robot voice reads the notice line
@@ -1091,6 +1100,14 @@ function createAudioService() {
     }
 
     /**
+     * Set how to look up which words a pack's `prep-lead` was recorded for.
+     * @param {function(string): string|null} fn - packId → words, null for the default
+     */
+    function setLeadWordsProvider(fn) {
+        leadWordsOf = fn;
+    }
+
+    /**
      * Enter/leave baked mode. When true, the live path stops emitting Web Audio
      * cues (countdown beeps, trigger beeps, pack clips) — a pre-baked <audio>
      * track is playing them instead so they survive iOS screen lock. Live TTS
@@ -1148,6 +1165,7 @@ function createAudioService() {
         setMuted,
         setResourcePackResolver,
         setResourcePackHasCue,
+        setLeadWordsProvider,
         setBakedActive,
         setAudioContextProvider,
         setOnBeep,

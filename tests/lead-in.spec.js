@@ -77,11 +77,13 @@ test('a link with a wrong or overlong value still opens', async ({ page }) => {
             wrong: open({ leadIn: { a: 1 }, leadInAlone: 'false' }),
             long: open({ leadIn: 'a\u0007b ' + 'c'.repeat(60) }),
             empty: open({ leadIn: ' \r\n ' }),
+            silent: open({ leadIn: '\u200b \u2800' }),
         };
     });
     expect(r.wrong).toEqual([null, null]);
     expect(r.long).toEqual(['a b ' + 'c'.repeat(36), null]);
     expect(r.empty).toEqual([null, null]);
+    expect(r.silent).toEqual([null, null]);
 });
 
 test('text format headers set the warning', async ({ page }) => {
@@ -148,7 +150,7 @@ test('typed warnings are the same words when listed, baked and spoken', async ({
     });
 });
 
-test('a recorded lead-in wins, and alone plays without the step clips', async ({ page }) => {
+test('a recorded lead-in plays for its own words, and alone plays without the step clips', async ({ page }) => {
     const r = await page.evaluate(() => {
         const start = 1000000000000;
         const svc = createAudioService();
@@ -161,18 +163,29 @@ test('a recorded lead-in wins, and alone plays without the step clips', async ({
             has(recorded), () => 0.5).filter(e => e.offsetSec < 30 && e.kind === 'packCue').map(e => e.cueId);
         const speak = (defs) => {
             svc.reset();
-            svc.setResourcePackResolver((cue) => { played.push(cue); return true; });
+            svc.setResourcePackResolver((cue) => { played.push(cue); return !cue.includes(':'); });
             return svc.announceAction(step(), 10, 10, 1, defs);
         };
-        return {
-            stitched: bake(step(), { leadIn: 'Hup' }, ['prep-lead', 'wave']),
+        const both = ['prep-lead', 'wave'];
+        const otherWords = { baked: bake(step(), { leadIn: 'Hup' }, both), alone: bake(step(), { leadIn: 'Hup', leadInAlone: true }, both) };
+        svc.setLeadWordsProvider(() => 'Hup');
+        const ownWords = { baked: bake(step(), { leadIn: 'hup' }, both), usual: bake(step(), {}, both) };
+        svc.setLeadWordsProvider(() => null);
+        const result = {
+            otherWords, ownWords,
+            stitched: bake(step(), {}, both),
             alone: bake(step(), { leadInAlone: true }, ['prep-lead', 'wave']),
             leadOnly: bake(step({ cue: null }), { leadInAlone: true }, ['prep-lead']),
             clip: bake(step({ mode: 'clip' }), { leadInAlone: true }, ['prep-lead', 'wave']),
             live: speak({ leadInAlone: true }),
-            played,
+            played: played.slice(),
         };
+        speak({ leadIn: 'Hup', leadInAlone: true });
+        return { ...result, playedForOtherWords: played.slice(result.played.length) };
     });
+    expect(r.otherWords).toEqual({ baked: ['notice:Hup wave'], alone: ['notice:Hup'] });
+    expect(r.ownWords).toEqual({ baked: ['prep-lead', 'wave'], usual: ['notice:Get ready to wave'] });
+    expect(r.playedForOtherWords).toEqual(['notice:Hup']);
     expect(r.stitched).toEqual(['prep-lead', 'wave']);
     expect(r.alone).toEqual(['prep-lead']);
     expect(r.leadOnly).toEqual(['prep-lead']);

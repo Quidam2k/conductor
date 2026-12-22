@@ -160,15 +160,24 @@ function isLeadInTooLong(value) {
     return Array.from(tidyLeadIn(value)).length > MAX_LEAD_IN_CHARS;
 }
 
+/** Spaces and characters that show and say nothing. */
+const SILENT_CHARS = /[\s\u00AD\u034F\u061C\u115F\u1160\u17B4\u17B5\u180B-\u180F\u200B-\u200F\u202A-\u202E\u2060-\u206F\u2800\u3164\uFE00-\uFE0F\uFEFF\uFFA0]/g;
+
 /**
  * A custom warning ready to store or speak, or null for the default (missing,
- * empty, not text, or the default words themselves).
+ * empty, nothing to say, not text, or the default words themselves).
  * @param {*} value
  * @returns {string|null}
  */
 function cleanLeadIn(value) {
     const text = Array.from(tidyLeadIn(value)).slice(0, MAX_LEAD_IN_CHARS).join('').trim();
-    return (text && text !== DEFAULT_LEAD_IN) ? text : null;
+    return (text.replace(SILENT_CHARS, '') && text !== DEFAULT_LEAD_IN) ? text : null;
+}
+
+/** True if two warnings are the same words when spoken (missing = the default). */
+function sameLeadIn(a, b) {
+    const spoken = (v) => (cleanLeadIn(v) || DEFAULT_LEAD_IN).toLowerCase().replace(/\s+/g, ' ');
+    return spoken(a) === spoken(b);
 }
 
 // ─── Conversion helpers ─────────────────────────────────────────────────────

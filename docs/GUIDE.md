@@ -542,7 +542,7 @@ These are conventions, not requirements. The app finds each cue's file by the pa
 - **Be clear** — Speak at a normal pace, enunciate. This plays through phone speakers in noisy environments
 - **Consistent volume** — Normalize your recordings so they're all roughly the same loudness
 - **WAV or MP3** — Both work. WAV is higher quality, MP3 is smaller. For voice cues, MP3 is fine
-- **The prep lead** — Record one clip that says just "Get ready to…" and store it under the reserved cue ID `prep-lead`. The app glues it to your cue clips to build every advance warning ("Get ready to… freeze"), so one take covers the whole pack
+- **The prep lead** — Record one clip that says just "Get ready to…" and store it under the reserved cue ID `prep-lead`. The app glues it to your cue clips to build every advance warning ("Get ready to… freeze"), so one take covers the whole pack. If it says other words, name them in the manifest's `leadIn` field: it plays only for events that use the same words
 
 ### Bundling Events
 

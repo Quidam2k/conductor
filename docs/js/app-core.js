@@ -115,6 +115,8 @@ audio.setResourcePackResolver(packManager.getResolver());
 // Existence check (no playback) — lets baked mode know which pack clips are
 // already in the baked track so the live path doesn't double them.
 audio.setResourcePackHasCue((cueId, packId) => packManager.hasCue(packId, cueId));
+// A recorded lead-in plays only for an event that asks for the words it says.
+audio.setLeadWordsProvider((packId) => packManager.getLeadWords(packId));
 // Share the pack manager's AudioContext for tone beeps so iOS sees a single
 // unlocked context across BufferSource + OscillatorNode playback.
 audio.setAudioContextProvider(() => packManager.getAudioContext());

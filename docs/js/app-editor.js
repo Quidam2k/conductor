@@ -398,15 +398,21 @@ function createPrepLeadCard() {
     card.className = 'ed-prep-lead-card';
     card.dataset.index = '-1';
     card.innerHTML = recordingBlockHtml(-1, 'prep-lead', null);
-    const section = card.querySelector('.ed-recording-section');
-    (async () => {
-        try {
-            const buf = await packManager.getCueAudioData(
-                packManager.getSyntheticPackId(), 'prep-lead');
-            if (buf) updateRecordingSectionState(section, 'recorded');
-        } catch { /* IDB unavailable — leave idle */ }
-    })();
+    showLeadRecording(card.querySelector('.ed-recording-section'));
     return card;
+}
+
+/** Show the prep lead's recording, if there is one, and for which words it is. */
+async function showLeadRecording(section) {
+    const words = await packManager.getOwnLeadWords().catch(() => null); // no storage: leave idle
+    if (!words) return;
+    const fits = sameLeadIn(words, state.editor.leadIn);
+    section.dataset.titleRecorded = fits ? '🎤 Prep Lead Recorded ✓' : '🎤 Record the Prep Lead again';
+    section.querySelector('.ed-recording-state-recorded .ed-recording-hint').textContent = fits
+        ? 'Play checks the saved prep lead on this device.'
+        : 'Recorded for: “' + words + '”. This event says “' + (cleanLeadIn(state.editor.leadIn) || DEFAULT_LEAD_IN)
+            + '”, so the robot voice says it until you record it again.';
+    updateRecordingSectionState(section, 'recorded');
 }
 
 function formatOffset(totalSec) {

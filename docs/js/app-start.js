@@ -304,8 +304,7 @@ $('btn-ed-next2').addEventListener('click', async () => {
     if (timing.closePairs.length && !(await askConfirm(timingWarningMessage(timing.closePairs), 'Continue anyway', 'Go back'))) {
         return;  // author chose to go back and space them out
     }
-    state.editor.ownLead = !!(await packManager.getCueAudioData(
-        packManager.getSyntheticPackId(), 'prep-lead').catch(() => null));
+    state.editor.ownLead = await packManager.getOwnLeadWords().catch(() => null);
     // Build the event here first so a problem (a daylight-saving gap, a repeat
     // that cannot run) shows on this step instead of a blank review screen.
     try {

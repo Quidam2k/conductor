@@ -53,6 +53,11 @@ function timingWarningMessage(pairs) {
         + `space them out.\n\nContinue anyway?`;
 }
 
+/** True if "Say only this" can play the author's own recording of those words. */
+function ownLeadPlays(ed) {
+    return !!(ed.leadInAlone && ed.ownLead) && sameLeadIn(ed.ownLead, ed.leadIn);
+}
+
 /** Build state.event from the editor, and remember that this phone made it. */
 function finalizeEditorEvent() {
     state.event = buildEditorEvent(state.editor);
@@ -99,7 +104,7 @@ function buildEditorEvent(ed) {
 
     // "Say only this": a step with no recording still has to name the voice
     // pack, or the recorded lead-in would not be found for it
-    if (ed.leadInAlone && ed.ownLead) {
+    if (ownLeadPlays(ed)) {
         for (const step of timeline) {
             if (!step.pack) step.pack = packManager.getSyntheticPackId();
         }
@@ -202,7 +207,7 @@ function renderEditorReview() {
         }
     }
     // With "Say only this", the lead-in alone makes the voice pack needed
-    if (state.editor.leadInAlone && state.editor.ownLead) usedVoiceCues.add('prep-lead');
+    if (ownLeadPlays(state.editor)) usedVoiceCues.add('prep-lead');
     const voiceCard = $('ed-voice-share-card');
     if (usedVoiceCues.size > 0) {
         $('ed-voice-share-count').textContent = usedVoiceCues.size + ' recorded ' +

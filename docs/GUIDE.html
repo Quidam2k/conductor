@@ -653,7 +653,7 @@ Countdown: true      # event-level: all actions get a countdown by default
 <li><strong>Be clear</strong> — Speak at a normal pace, enunciate. This plays through phone speakers in noisy environments</li>
 <li><strong>Consistent volume</strong> — Normalize your recordings so they're all roughly the same loudness</li>
 <li><strong>WAV or MP3</strong> — Both work. WAV is higher quality, MP3 is smaller. For voice cues, MP3 is fine</li>
-<li><strong>The prep lead</strong> — Record one clip that says just "Get ready to…" and store it under the reserved cue ID <code>prep-lead</code>. The app glues it to your cue clips to build every advance warning ("Get ready to… freeze"), so one take covers the whole pack</li>
+<li><strong>The prep lead</strong> — Record one clip that says just "Get ready to…" and store it under the reserved cue ID <code>prep-lead</code>. The app glues it to your cue clips to build every advance warning ("Get ready to… freeze"), so one take covers the whole pack. If it says other words, name them in the manifest's <code>leadIn</code> field: it plays only for events that use the same words</li>
 </ul>
         <h3 id="bundling-events">Bundling Events</h3>
         <p>To include event scripts in your pack:</p>

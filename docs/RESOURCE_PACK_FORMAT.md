@@ -64,6 +64,7 @@ Folder names are conventions, not requirements — the manifest maps cue IDs to 
 | `version` | string | Semver version string. Defaults to `"1.0.0"`. |
 | `description` | string | What this pack contains. Kept with the pack; the app does not show it yet. |
 | `url` | string | Where to download this pack. Shown on event preview. |
+| `leadIn` | string | The words the `prep-lead` recording says, at most 40 characters. Without it they count as "Get ready to". See "The Prep Lead" below. |
 | `events` | array | Bundled event scripts. See "Event Bundling" below. |
 
 ## Cue Types
@@ -124,7 +125,7 @@ Rules:
 - When several cues land closer together than the notice lead, they share one announcement, given before the first of them. The lead clip comes from the pack of the cue that **opens** the group; each named cue's own clip follows in order.
 - Group members whose cue clips are missing are simply skipped in the stitch.
 - No `prep-lead` in the pack → no recorded prep. The built-in robot voice reads it ("Get ready to a, b and c") in the same baked track.
-- An event can change the typed words (`Lead-in:` in the text format). A recorded `prep-lead` still wins over them, so record the words you want heard.
+- An event can change the words (`Lead-in:` in the text format). The recording plays only for events that ask for the words it says; for any other event the robot voice says the event's words. If your `prep-lead` says something other than "Get ready to", put those words in the manifest's `leadIn` field. The editor does this for you when you record.
 - With `Lead-in only: yes`, `prep-lead` plays by itself, with no cue-name clips after it, and needs none to be present. It can be any short sound your group knows.
 
 > **Legacy:** older packs carried per-cue `notice-{cueId}` clips. The audio service no longer consults them; packs may still contain them and they are ignored.
@@ -139,7 +140,7 @@ When the system needs to play audio for an action, it tries these sources in ord
 3. **Phone speech (Web Speech API)** — only if the robot voice fails to load; screen-on only
 
 ### For prep announcements ("Get ready to…"):
-1. **Stitched prep** — the group leader's pack has `prep-lead` and at least one named cue's clip exists → the baked track plays the lead followed by each cue-name clip
+1. **Stitched prep** — the group leader's pack has a `prep-lead` with the event's words and at least one named cue's clip exists → the baked track plays the lead followed by each cue-name clip
 2. **Robot voice** — read "Get ready to [action text]" (for a rapid burst: "Get ready to a, b and c")
 3. **Phone speech** — only if the robot voice fails to load; screen-on only
 

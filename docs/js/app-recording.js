@@ -427,7 +427,8 @@ $('btn-batch-use').addEventListener('click', async () => {
 
         if (step.kind === 'prep-lead') {
             // The one reusable lead — saved under the reserved id, no action involved.
-            await packManager.saveSyntheticCue('prep-lead', processed.audioBuffer, { overwrite: true });
+            await packManager.saveSyntheticCue('prep-lead', processed.audioBuffer,
+                { overwrite: true, leadIn: state.editor.leadIn });
         } else {
             await saveTake(action, processed.audioBuffer);
             action.fallbackText = action.fallbackText || action.action;
@@ -549,7 +550,8 @@ async function togglePlayAllCues(btn, statusEl, label) {
         // The prep lead opens the playback — the same way it opens every
         // baked prep — so the author hears the glue clip in context.
         try {
-            const leadBuf = await packManager.getCueAudioData(
+            const words = await packManager.getOwnLeadWords();
+            const leadBuf = words && sameLeadIn(words, state.editor.leadIn) && await packManager.getCueAudioData(
                 packManager.getSyntheticPackId(), 'prep-lead');
             if (leadBuf && !token.cancelled) {
                 statusEl.textContent = 'Playing the prep lead';
@@ -664,8 +666,9 @@ $('ed-action-list').addEventListener('click', (e) => {
             (async () => {
                 try {
                     const processed = await processRecording(recState.blob);
-                    await packManager.saveSyntheticCue('prep-lead', processed.audioBuffer, { overwrite: true });
-                    updateRecordingSectionState(section, 'recorded');
+                    await packManager.saveSyntheticCue('prep-lead', processed.audioBuffer,
+                        { overwrite: true, leadIn: state.editor.leadIn });
+                    await showLeadRecording(section);
                     saveDraftFromEditor().catch(() => {});
                     protectRecordings();
                 } catch (err) {
